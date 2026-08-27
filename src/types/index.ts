@@ -4,6 +4,7 @@ export interface Receipt {
   merchantName: string;
   description: string;
   amount: number;
+  currency: string;       // ISO currency code e.g. "MYR", "USD"
   imageUri: string;
   rawOcrText: string;
   createdAt: string;
@@ -36,7 +37,7 @@ export interface SortConfig {
   order: SortOrder;
 }
 
-export type { ReceiptCategory } from '../utils/receiptParser';
+export type { ReceiptCategory, CurrencyCode } from '../utils/receiptParser';
 export type OcrProvider = 'google' | 'claude';
 
 export interface AppSettings {

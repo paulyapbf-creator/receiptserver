@@ -29,8 +29,8 @@ import {
   insertReceipt, updateReceipt, getReceiptById, deleteReceipt,
   searchCustomers, upsertCustomer,
 } from '../services/database';
-import { todayDisplay, isoToDisplay, displayToIso, formatAmountInput, RECEIPT_CATEGORIES } from '../utils/receiptParser';
-import type { Customer, RootStackParamList, ReceiptCategory } from '../types';
+import { todayDisplay, isoToDisplay, displayToIso, formatAmountInput, RECEIPT_CATEGORIES, CURRENCIES } from '../utils/receiptParser';
+import type { Customer, RootStackParamList, ReceiptCategory, CurrencyCode } from '../types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ReceiptForm'>;
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -65,7 +65,10 @@ export default function ReceiptFormScreen() {
   );
   const [imageUri] = useState(preFilledData?.imageUri ?? '');
   const [rawOcrText] = useState(preFilledData?.rawOcrText ?? '');
-  const [currency] = useState(preFilledData?.currency ?? 'MYR');
+  const [currency, setCurrency] = useState<CurrencyCode>(
+    (preFilledData?.currency as CurrencyCode) ?? 'MYR'
+  );
+  const [currencyMenuVisible, setCurrencyMenuVisible] = useState(false);
   const [showOcrText, setShowOcrText] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({});
 
@@ -83,6 +86,7 @@ export default function ReceiptFormScreen() {
           setDate(isoToDisplay(r.date));
           setMerchantName(r.merchantName);
           setCategory((r.description as ReceiptCategory) || 'Other');
+          setCurrency((r.currency as CurrencyCode) || 'MYR');
           setAmountText(formatAmountInput(r.amount));
           setCustomerText(r.customerName || '');
           setCustomerId(r.customerId);
@@ -165,6 +169,7 @@ export default function ReceiptFormScreen() {
         merchantName: merchantName.trim(),
         description: category,
         amount,
+        currency,
         imageUri: imageUri || '',
         rawOcrText: rawOcrText || '',
         createdAt: new Date().toISOString(),
@@ -300,18 +305,48 @@ export default function ReceiptFormScreen() {
             ))}
           </Menu>
 
-          {/* Amount */}
-          <TextInput
-            label={`Amount (${currency})`}
-            value={amountText}
-            onChangeText={t => { setAmountText(t); setErrors(e => ({ ...e, amount: undefined })); }}
-            mode="outlined"
-            style={styles.input}
-            error={!!errors.amount}
-            keyboardType="decimal-pad"
-            placeholder="0.00"
-            left={<TextInput.Icon icon="currency-usd" />}
-          />
+          {/* Currency + Amount row */}
+          <View style={styles.amountRow}>
+            <Menu
+              visible={currencyMenuVisible}
+              onDismiss={() => setCurrencyMenuVisible(false)}
+              anchor={
+                <TouchableOpacity onPress={() => setCurrencyMenuVisible(true)}>
+                  <TextInput
+                    label="Currency"
+                    value={currency}
+                    mode="outlined"
+                    style={styles.currencyInput}
+                    editable={false}
+                    pointerEvents="none"
+                    right={<TextInput.Icon icon="chevron-down" />}
+                  />
+                </TouchableOpacity>
+              }
+              contentStyle={styles.menuContent}
+            >
+              {CURRENCIES.map(c => (
+                <Menu.Item
+                  key={c.code}
+                  title={`${c.code} — ${c.name}`}
+                  onPress={() => { setCurrency(c.code); setCurrencyMenuVisible(false); }}
+                  titleStyle={c.code === currency ? styles.menuItemSelected : undefined}
+                />
+              ))}
+            </Menu>
+
+            <TextInput
+              label="Amount"
+              value={amountText}
+              onChangeText={t => { setAmountText(t); setErrors(e => ({ ...e, amount: undefined })); }}
+              mode="outlined"
+              style={[styles.input, styles.amountInput]}
+              error={!!errors.amount}
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+              left={<TextInput.Icon icon="currency-usd" />}
+            />
+          </View>
           {errors.amount ? <HelperText type="error">{errors.amount}</HelperText> : null}
 
           {/* Customer */}
@@ -465,4 +500,7 @@ const styles = StyleSheet.create({
   saveButtonContent: { height: 48 },
   menuContent: { backgroundColor: 'white' },
   menuItemSelected: { color: '#1B5E20', fontWeight: 'bold' },
+  amountRow: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
+  currencyInput: { backgroundColor: 'white', width: 110 },
+  amountInput: { flex: 1 },
 });

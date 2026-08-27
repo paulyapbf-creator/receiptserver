@@ -38,6 +38,7 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
       'ALTER TABLE receipts ADD COLUMN trip_id INTEGER REFERENCES trips(id)',
       'ALTER TABLE receipts ADD COLUMN customer_id INTEGER REFERENCES customers(id)',
       'ALTER TABLE receipts ADD COLUMN customer_name TEXT NOT NULL DEFAULT ""',
+      'ALTER TABLE receipts ADD COLUMN currency TEXT NOT NULL DEFAULT "MYR"',
     ];
     for (const sql of migrations) {
       try { await db.execAsync(sql); } catch { /* already exists */ }
@@ -53,6 +54,7 @@ function rowToReceipt(row: Record<string, unknown>): Receipt {
     merchantName: row.merchant_name as string,
     description: row.description as string,
     amount: row.amount as number,
+    currency: (row.currency as string) || 'MYR',
     imageUri: row.image_uri as string,
     rawOcrText: row.raw_ocr_text as string,
     createdAt: row.created_at as string,
@@ -123,13 +125,14 @@ export async function insertReceipt(receipt: Omit<Receipt, 'id'>): Promise<numbe
   const now = new Date().toISOString();
   const result = await database.runAsync(
     `INSERT INTO receipts
-       (date, merchant_name, description, amount, image_uri, raw_ocr_text,
+       (date, merchant_name, description, amount, currency, image_uri, raw_ocr_text,
         customer_id, customer_name, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     receipt.date,
     receipt.merchantName,
     receipt.description,
     receipt.amount,
+    receipt.currency || 'MYR',
     receipt.imageUri || '',
     receipt.rawOcrText || '',
     receipt.customerId ?? null,
@@ -149,6 +152,7 @@ export async function updateReceipt(id: number, updates: Partial<Omit<Receipt, '
       merchant_name = COALESCE(?, merchant_name),
       description = COALESCE(?, description),
       amount = COALESCE(?, amount),
+      currency = COALESCE(?, currency),
       image_uri = COALESCE(?, image_uri),
       raw_ocr_text = COALESCE(?, raw_ocr_text),
       customer_id = ?,
@@ -159,6 +163,7 @@ export async function updateReceipt(id: number, updates: Partial<Omit<Receipt, '
     updates.merchantName ?? null,
     updates.description ?? null,
     updates.amount ?? null,
+    updates.currency ?? null,
     updates.imageUri ?? null,
     updates.rawOcrText ?? null,
     updates.customerId !== undefined ? updates.customerId : null,
@@ -210,13 +215,14 @@ export async function getAllReceiptsAsJson(): Promise<string> {
 
 export async function getAllReceiptsAsCsv(): Promise<string> {
   const receipts = await getAllReceipts();
-  const header = 'ID,Date,Merchant Name,Description,Amount,Created At\n';
+  const header = 'ID,Date,Merchant Name,Category,Currency,Amount,Created At\n';
   const rows = receipts.map(r =>
     [
       r.id,
       r.date,
       `"${r.merchantName.replace(/"/g, '""')}"`,
       `"${r.description.replace(/"/g, '""')}"`,
+      r.currency || 'MYR',
       r.amount.toFixed(2),
       r.createdAt,
     ].join(',')

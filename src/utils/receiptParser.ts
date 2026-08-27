@@ -306,6 +306,31 @@ function extractMerchantName(lines: string[]): string {
   return candidates.join(' ').trim() || 'Unknown Merchant';
 }
 
+// ─── Currency Table ───────────────────────────────────────────────────────────
+
+export const CURRENCIES = [
+  { code: 'MYR', symbol: 'RM',  name: 'Malaysian Ringgit' },
+  { code: 'USD', symbol: '$',   name: 'US Dollar' },
+  { code: 'SGD', symbol: 'S$',  name: 'Singapore Dollar' },
+  { code: 'THB', symbol: '฿',   name: 'Thai Baht' },
+  { code: 'IDR', symbol: 'Rp',  name: 'Indonesian Rupiah' },
+  { code: 'JPY', symbol: '¥',   name: 'Japanese Yen' },
+  { code: 'EUR', symbol: '€',   name: 'Euro' },
+  { code: 'GBP', symbol: '£',   name: 'British Pound' },
+  { code: 'VND', symbol: '₫',   name: 'Vietnamese Dong' },
+  { code: 'AUD', symbol: 'A$',  name: 'Australian Dollar' },
+  { code: 'CNY', symbol: '¥',   name: 'Chinese Yuan' },
+  { code: 'BND', symbol: 'B$',  name: 'Brunei Dollar' },
+  { code: 'PHP', symbol: '₱',   name: 'Philippine Peso' },
+  { code: 'KRW', symbol: '₩',   name: 'South Korean Won' },
+] as const;
+
+export type CurrencyCode = typeof CURRENCIES[number]['code'];
+
+export function currencySymbol(code: string): string {
+  return CURRENCIES.find(c => c.code === code)?.symbol ?? code;
+}
+
 // ─── Transaction Category ─────────────────────────────────────────────────────
 
 export const RECEIPT_CATEGORIES = [
