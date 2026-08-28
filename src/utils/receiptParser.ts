@@ -184,7 +184,10 @@ function parseAmt(s: string): number {
   return isNaN(n) ? 0 : n;
 }
 
-// Extract an amount from a single line — tries currency-prefixed first, then bare decimal
+// Matches currency symbol AFTER the number: "850,000 VND" | "1,200,000₫"
+const CURRENCY_SUFFIX_RE = /([\d,]+(?:\.\d{1,2})?)\s*(?:rm|myr|vnd|thb|sgd|jpy|idr|usd|\$|€|£|¥|₫|฿)/i;
+
+// Extract an amount from a single line — tries currency-prefixed, then suffix, then bare decimal, then whole numbers
 function amountFromLine(line: string): number {
   // Currency-prefixed: RM 45.50  |  $ 100.00
   const withCurrency = line.match(CURRENCY_AMOUNT_RE);
@@ -192,10 +195,22 @@ function amountFromLine(line: string): number {
     const a = parseAmt(withCurrency[1]);
     if (a > 0) return a;
   }
+  // Currency-suffixed: 850,000 VND  |  1,200,000₫
+  const withSuffix = line.match(CURRENCY_SUFFIX_RE);
+  if (withSuffix) {
+    const a = parseAmt(withSuffix[1]);
+    if (a > 0) return a;
+  }
   // Bare decimal (exactly 2 d.p.): 45.50
   const bare = line.match(/\b([\d,]+\.\d{2})\b/);
   if (bare) {
     const a = parseAmt(bare[1]);
+    if (a > 0) return a;
+  }
+  // Bare whole number with comma-thousand separators: 850,000 (VND/IDR style)
+  const bareWhole = line.match(/\b(\d{1,3}(?:,\d{3})+)\b/);
+  if (bareWhole) {
+    const a = parseAmt(bareWhole[1]);
     if (a > 0) return a;
   }
   return 0;
@@ -249,11 +264,19 @@ function extractAmount(lines: string[]): number {
   const t3 = scanForTotal(lines, [/sub\s*total/i, /subtotal/i]);
   if (t3 > 0) return t3;
 
-  // Fallback 1: largest currency-prefixed amount in the document
+  // Fallback 1: largest currency-associated amount in the document (prefix or suffix)
   let maxAmount = 0;
   for (const line of lines) {
+    // Currency prefix: RM/$ etc. before number
     for (const hit of line.matchAll(
-      /(?:rm|myr|vnd|thb|sgd|jpy|idr|usd|\$|€|£|¥|₫|฿)\s*([\d,]+\.\d{1,2})/gi
+      /(?:rm|myr|vnd|thb|sgd|jpy|idr|usd|\$|€|£|¥|₫|฿)\s*([\d,]+(?:\.\d{1,2})?)/gi
+    )) {
+      const a = parseAmt(hit[1]);
+      if (a > maxAmount) maxAmount = a;
+    }
+    // Currency suffix: number before VND/₫ etc.
+    for (const hit of line.matchAll(
+      /([\d,]+(?:\.\d{1,2})?)\s*(?:rm|myr|vnd|thb|sgd|jpy|idr|usd|\$|€|£|¥|₫|฿)/gi
     )) {
       const a = parseAmt(hit[1]);
       if (a > maxAmount) maxAmount = a;
@@ -261,9 +284,13 @@ function extractAmount(lines: string[]): number {
   }
   if (maxAmount > 0) return maxAmount;
 
-  // Fallback 2: largest bare decimal (2 d.p.)
+  // Fallback 2: largest bare decimal (2 d.p.) or comma-thousand whole number
   for (const line of lines) {
     for (const hit of line.matchAll(/([\d,]+\.\d{2})\b/g)) {
+      const a = parseAmt(hit[1]);
+      if (a > maxAmount) maxAmount = a;
+    }
+    for (const hit of line.matchAll(/\b(\d{1,3}(?:,\d{3})+)\b/g)) {
       const a = parseAmt(hit[1]);
       if (a > maxAmount) maxAmount = a;
     }
