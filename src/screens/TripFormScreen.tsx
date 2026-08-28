@@ -258,7 +258,7 @@ export default function TripFormScreen() {
                       ) : null}
                     </View>
                     <Text variant="bodyMedium" style={styles.receiptAmount}>
-                      {formatCurrency(receipt.amount)}
+                      {formatCurrency(receipt.amount, receipt.currency)}
                     </Text>
                   </View>
                 </View>

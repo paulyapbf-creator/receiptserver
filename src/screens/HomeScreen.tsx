@@ -152,7 +152,7 @@ export default function HomeScreen() {
               </View>
               <View style={styles.cardRight}>
                 <Text variant="titleMedium" style={styles.amountText}>
-                  {formatCurrency(item.amount)}
+                  {formatCurrency(item.amount, item.currency)}
                 </Text>
               </View>
             </View>

@@ -448,7 +448,7 @@ function addThousandSeparators(numStr: string): string {
 }
 
 export function formatCurrency(amount: number, currency = 'MYR'): string {
-  const prefix = currency === 'MYR' ? 'RM' : currency;
+  const prefix = currencySymbol(currency);
   return `${prefix} ${addThousandSeparators(amount.toFixed(2))}`;
 }
 

@@ -126,7 +126,7 @@ export default function TripReceiptSelectorScreen() {
           )}
         </View>
         <Text variant="bodyMedium" style={[styles.amountText, isInOtherTrip && styles.disabledText]}>
-          {formatCurrency(item.amount)}
+          {formatCurrency(item.amount, item.currency)}
         </Text>
       </Surface>
     );
