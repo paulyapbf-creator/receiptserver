@@ -133,16 +133,11 @@ export default function SettingsScreen() {
   const handleDownloadUpdate = async () => {
     if (!updateResult?.downloadUrl) return;
     setUpdateDialogVisible(false);
-    setDownloading(true);
-    setDownloadPercent(0);
     try {
-      await downloadAndInstallUpdate(updateResult.downloadUrl, setDownloadPercent);
+      await downloadAndInstallUpdate(updateResult.downloadUrl, () => {});
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Download failed.';
+      const msg = err instanceof Error ? err.message : 'Could not open download link.';
       Alert.alert('Update Failed', msg);
-    } finally {
-      setDownloading(false);
-      setDownloadPercent(0);
     }
   };
 
