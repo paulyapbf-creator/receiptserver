@@ -236,6 +236,19 @@ export async function getReceiptCount(): Promise<number> {
   return row?.count ?? 0;
 }
 
+export async function getReceiptsWithImages(): Promise<{ id: number; imageUri: string; merchantName: string; date: string }[]> {
+  const database = await getDb();
+  const rows = await database.getAllAsync<{ id: number; image_uri: string; merchant_name: string; date: string }>(
+    "SELECT id, image_uri, merchant_name, date FROM receipts WHERE image_uri != '' AND image_uri IS NOT NULL ORDER BY date DESC"
+  );
+  return rows.map(r => ({ id: r.id, imageUri: r.image_uri, merchantName: r.merchant_name, date: r.date }));
+}
+
+export async function clearAllReceiptImages(): Promise<void> {
+  const database = await getDb();
+  await database.execAsync("UPDATE receipts SET image_uri = '' WHERE image_uri != '' AND image_uri IS NOT NULL");
+}
+
 // ─── Trips ───────────────────────────────────────────────────────────────────
 
 export async function getAllTrips(): Promise<Trip[]> {

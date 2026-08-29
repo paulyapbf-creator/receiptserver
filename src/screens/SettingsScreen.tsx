@@ -23,7 +23,7 @@ import {
   ProgressBar,
 } from 'react-native-paper';
 import { getSettings, saveSettings } from '../services/ocr';
-import { exportReceiptsToFile, syncReceiptsToHost } from '../services/sync';
+import { exportReceiptsToFile, syncReceiptsToHost, exportReceiptImages, deleteLocalReceiptImages } from '../services/sync';
 import { checkForUpdates, downloadAndInstallUpdate, getCurrentVersion } from '../services/updater';
 import { getReceiptCount } from '../services/database';
 import type { AppSettings, OcrProvider, UpdateCheckResult } from '../types';
@@ -49,6 +49,8 @@ export default function SettingsScreen() {
 
   // Export state
   const [exporting, setExporting] = useState(false);
+  const [exportingImages, setExportingImages] = useState(false);
+  const [imageExportProgress, setImageExportProgress] = useState<{ current: number; total: number } | null>(null);
 
   // API key visibility
   const [showGoogleKey, setShowGoogleKey] = useState(false);
@@ -109,6 +111,42 @@ export default function SettingsScreen() {
       Alert.alert('Sync Error', msg);
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const handleExportImages = async () => {
+    setExportingImages(true);
+    setImageExportProgress(null);
+    try {
+      const { exported, skipped } = await exportReceiptImages((current, total) =>
+        setImageExportProgress({ current, total })
+      );
+      if (exported === 0 && skipped === 0) {
+        Alert.alert('No Images', 'No receipt images found to export.');
+        return;
+      }
+      const msg = skipped > 0
+        ? `${exported} image${exported !== 1 ? 's' : ''} exported, ${skipped} skipped (file missing).`
+        : `${exported} image${exported !== 1 ? 's' : ''} exported successfully.`;
+      Alert.alert('Export Complete', msg + '\n\nDelete local copies to free up storage?', [
+        { text: 'Keep', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            await deleteLocalReceiptImages();
+            Alert.alert('Deleted', 'Local receipt images have been removed.');
+          },
+        },
+      ]);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Image export failed';
+      if (msg !== 'Storage permission denied') {
+        Alert.alert('Export Error', msg);
+      }
+    } finally {
+      setExportingImages(false);
+      setImageExportProgress(null);
     }
   };
 
@@ -290,7 +328,7 @@ export default function SettingsScreen() {
                 mode="outlined"
                 onPress={() => handleExport('csv')}
                 loading={exporting}
-                disabled={exporting || receiptCount === 0}
+                disabled={exporting || exportingImages || receiptCount === 0}
                 icon="file-delimited"
                 style={styles.halfButton}
               >
@@ -300,13 +338,31 @@ export default function SettingsScreen() {
                 mode="outlined"
                 onPress={() => handleExport('json')}
                 loading={exporting}
-                disabled={exporting || receiptCount === 0}
+                disabled={exporting || exportingImages || receiptCount === 0}
                 icon="code-json"
                 style={styles.halfButton}
               >
                 Export JSON
               </Button>
             </View>
+            <Button
+              mode="outlined"
+              onPress={handleExportImages}
+              loading={exportingImages}
+              disabled={exporting || exportingImages || receiptCount === 0}
+              icon="image-multiple"
+              style={styles.fullButton}
+            >
+              {exportingImages && imageExportProgress
+                ? `Exporting ${imageExportProgress.current} / ${imageExportProgress.total}…`
+                : 'Export Images'}
+            </Button>
+            {exportingImages && imageExportProgress && (
+              <ProgressBar
+                progress={imageExportProgress.current / imageExportProgress.total}
+                style={{ marginTop: 8 }}
+              />
+            )}
           </View>
         </Surface>
 

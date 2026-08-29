@@ -1,6 +1,6 @@
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { getAllReceiptsAsJson, getAllReceiptsAsCsv } from './database';
+import { getAllReceiptsAsJson, getAllReceiptsAsCsv, getReceiptsWithImages, clearAllReceiptImages } from './database';
 import { getSettings } from './ocr';
 
 export type ExportFormat = 'json' | 'csv';
@@ -28,6 +28,65 @@ export async function exportReceiptsToFile(format: ExportFormat = 'json'): Promi
     mimeType: format === 'csv' ? 'text/csv' : 'application/json',
     dialogTitle: `Export Receipts (${format.toUpperCase()})`,
   });
+}
+
+// Export all receipt images to a user-chosen folder via StorageAccessFramework
+export async function exportReceiptImages(
+  onProgress: (current: number, total: number) => void
+): Promise<{ exported: number; skipped: number }> {
+  const receipts = await getReceiptsWithImages();
+  if (receipts.length === 0) return { exported: 0, skipped: 0 };
+
+  const saf = FileSystem.StorageAccessFramework;
+  const perm = await saf.requestDirectoryPermissionsAsync();
+  if (!perm.granted) throw new Error('Storage permission denied');
+
+  const dirUri = perm.directoryUri;
+  let exported = 0;
+  let skipped = 0;
+
+  for (let i = 0; i < receipts.length; i++) {
+    const { imageUri, merchantName, date } = receipts[i];
+    onProgress(i + 1, receipts.length);
+    try {
+      const info = await FileSystem.getInfoAsync(imageUri);
+      if (!info.exists) { skipped++; continue; }
+
+      const rawExt = imageUri.split('.').pop()?.toLowerCase() ?? 'jpg';
+      const ext = ['jpg', 'jpeg', 'png'].includes(rawExt) ? rawExt : 'jpg';
+      const mimeType = ext === 'png' ? 'image/png' : 'image/jpeg';
+      const safeName = merchantName.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 24);
+      const fileName = `receipt_${String(i + 1).padStart(3, '0')}_${safeName}_${date}.${ext}`;
+
+      const base64 = await FileSystem.readAsStringAsync(imageUri, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      const destUri = await saf.createFileAsync(dirUri, fileName, mimeType);
+      await FileSystem.writeAsStringAsync(destUri, base64, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      exported++;
+    } catch {
+      skipped++;
+    }
+  }
+
+  return { exported, skipped };
+}
+
+// Delete all local receipt image files and clear their URIs from the database
+export async function deleteLocalReceiptImages(): Promise<number> {
+  const receipts = await getReceiptsWithImages();
+  let deleted = 0;
+  for (const { imageUri } of receipts) {
+    try {
+      const info = await FileSystem.getInfoAsync(imageUri);
+      if (info.exists) await FileSystem.deleteAsync(imageUri, { idempotent: true });
+      deleted++;
+    } catch { /* ignore individual failures */ }
+  }
+  await clearAllReceiptImages();
+  return deleted;
 }
 
 // Send receipts to the configured host
