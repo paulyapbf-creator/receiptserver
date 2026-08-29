@@ -1,4 +1,5 @@
 import * as ImageManipulator from 'expo-image-manipulator';
+import * as FileSystem from 'expo-file-system';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { parseReceiptText, categorizeReceipt, todayIso } from '../utils/receiptParser';
 import type { ParsedReceiptData } from '../types';
@@ -182,4 +183,83 @@ export async function performOcrOnImage(imageUri: string): Promise<{
 
   if (!settings.claudeApiKey) throw new Error('NO_CLAUDE_API_KEY');
   return callClaudeOcr(base64, settings.claudeApiKey);
+}
+
+// Call Claude API with a PDF document (Claude supports PDF via document block)
+export async function performOcrOnPdf(pdfUri: string): Promise<{
+  ocrText: string;
+  parsed: ParsedReceiptData;
+}> {
+  const settings = await getSettings();
+  if (!settings.claudeApiKey) {
+    throw new Error('PDF_REQUIRES_CLAUDE');
+  }
+
+  const base64 = await FileSystem.readAsStringAsync(pdfUri, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+
+  const response = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': settings.claudeApiKey,
+      'anthropic-version': '2023-06-01',
+    },
+    body: JSON.stringify({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 1024,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'document',
+              source: { type: 'base64', media_type: 'application/pdf', data: base64 },
+            },
+            { type: 'text', text: RECEIPT_PROMPT },
+          ],
+        },
+      ],
+    }),
+  });
+
+  if (!response.ok) {
+    const err = await response.text().catch(() => response.statusText);
+    throw new Error(`Claude API error ${response.status}: ${err}`);
+  }
+
+  const data = await response.json();
+  const content: string = data?.content?.[0]?.text ?? '';
+  if (!content) throw new Error('NO_TEXT_DETECTED');
+
+  const jsonMatch = content.match(/\{[\s\S]*\}/);
+  if (jsonMatch) {
+    try {
+      const extracted = JSON.parse(jsonMatch[0]);
+      const rawText = extracted.rawText || content;
+      const parsed: ParsedReceiptData = {
+        date:         extracted.date         || todayIso(),
+        merchantName: extracted.merchantName || 'Unknown Merchant',
+        description:  extracted.category     || categorizeReceipt(extracted.merchantName || '', rawText),
+        amount:       parseFloat(String(extracted.amount)) || 0,
+        currency:     extracted.currency     || 'MYR',
+      };
+      return { ocrText: rawText, parsed };
+    } catch { /* fall through */ }
+  }
+
+  const parsed = parseReceiptText(content);
+  return { ocrText: content, parsed };
+}
+
+// Generic entry point — routes to image or PDF OCR based on MIME type
+export async function performOcrOnFile(fileUri: string, mimeType: string): Promise<{
+  ocrText: string;
+  parsed: ParsedReceiptData;
+}> {
+  if (mimeType === 'application/pdf') {
+    return performOcrOnPdf(fileUri);
+  }
+  return performOcrOnImage(fileUri);
 }

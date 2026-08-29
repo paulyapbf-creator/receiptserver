@@ -9,6 +9,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import HomeScreen from './src/screens/HomeScreen';
 import ScanScreen from './src/screens/ScanScreen';
+import ImportScreen from './src/screens/ImportScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import ReceiptFormScreen from './src/screens/ReceiptFormScreen';
 import TripScreen from './src/screens/TripScreen';
@@ -43,6 +44,7 @@ function getTabIcon(routeName: string): keyof typeof MaterialCommunityIcons.glyp
     case 'Home': return 'receipt';
     case 'Trips': return 'briefcase';
     case 'Scan': return 'camera';
+    case 'Import': return 'file-import';
     case 'Settings': return 'cog';
     default: return 'circle';
   }
@@ -68,6 +70,7 @@ function MainTabs() {
       <Tab.Screen name="Home" component={HomeScreen} options={{ title: 'Receipts' }} />
       <Tab.Screen name="Trips" component={TripScreen} options={{ title: 'Trips' }} />
       <Tab.Screen name="Scan" component={ScanScreen} options={{ title: 'Scan' }} />
+      <Tab.Screen name="Import" component={ImportScreen} options={{ title: 'Import' }} />
       <Tab.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings' }} />
     </Tab.Navigator>
   );

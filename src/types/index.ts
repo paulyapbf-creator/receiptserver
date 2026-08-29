@@ -79,5 +79,6 @@ export type MainTabParamList = {
   Home: undefined;
   Trips: undefined;
   Scan: undefined;
+  Import: undefined;
   Settings: undefined;
 };
