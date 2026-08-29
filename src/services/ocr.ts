@@ -8,11 +8,16 @@ const SETTINGS_KEY = 'app_settings';
 
 export async function getSettings() {
   const raw = await AsyncStorage.getItem(SETTINGS_KEY);
-  if (raw) return JSON.parse(raw);
-  return { hostUrl: 'https://receiptserver-production.up.railway.app', googleVisionApiKey: '', claudeApiKey: '', selectedOcrProvider: 'google' };
+  if (raw) {
+    const parsed = JSON.parse(raw);
+    // Backfill geminiApiKey for existing installs
+    if (!('geminiApiKey' in parsed)) parsed.geminiApiKey = '';
+    return parsed;
+  }
+  return { hostUrl: 'https://receiptserver-production.up.railway.app', googleVisionApiKey: '', claudeApiKey: '', geminiApiKey: '', selectedOcrProvider: 'google' };
 }
 
-export async function saveSettings(settings: { hostUrl: string; googleVisionApiKey: string; claudeApiKey: string; selectedOcrProvider: string }) {
+export async function saveSettings(settings: { hostUrl: string; googleVisionApiKey: string; claudeApiKey: string; geminiApiKey: string; selectedOcrProvider: string }) {
   await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 }
 
@@ -185,20 +190,85 @@ export async function performOcrOnImage(imageUri: string): Promise<{
   return callClaudeOcr(base64, settings.claudeApiKey);
 }
 
-// Call Claude API with a PDF document (Claude supports PDF via document block)
+// ─── Google Gemini OCR (free tier — supports PDF + images) ───────────────────
+// API key from https://aistudio.google.com/apikey  (different from Cloud Vision key)
+// Free tier: 1 500 requests/day, 15 RPM, 1 M tokens/day
+
+export async function callGeminiOcr(
+  base64Data: string,
+  mimeType: string,
+  apiKey: string
+): Promise<{ ocrText: string; parsed: ParsedReceiptData }> {
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { inline_data: { mime_type: mimeType, data: base64Data } },
+              { text: RECEIPT_PROMPT },
+            ],
+          },
+        ],
+        generationConfig: { temperature: 0, maxOutputTokens: 1024 },
+      }),
+    }
+  );
+
+  if (!response.ok) {
+    const err = await response.text().catch(() => response.statusText);
+    throw new Error(`Gemini API error ${response.status}: ${err}`);
+  }
+
+  const data = await response.json();
+  const content: string = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+  if (!content) throw new Error('NO_TEXT_DETECTED');
+
+  const jsonMatch = content.match(/\{[\s\S]*\}/);
+  if (jsonMatch) {
+    try {
+      const extracted = JSON.parse(jsonMatch[0]);
+      const rawText = extracted.rawText || content;
+      const parsed: ParsedReceiptData = {
+        date:         extracted.date         || todayIso(),
+        merchantName: extracted.merchantName || 'Unknown Merchant',
+        description:  extracted.category     || categorizeReceipt(extracted.merchantName || '', rawText),
+        amount:       parseFloat(String(extracted.amount)) || 0,
+        currency:     extracted.currency     || 'MYR',
+      };
+      return { ocrText: rawText, parsed };
+    } catch { /* fall through */ }
+  }
+
+  const parsed = parseReceiptText(content);
+  return { ocrText: content, parsed };
+}
+
+// ─── PDF OCR pipeline ─────────────────────────────────────────────────────────
+// Priority: Gemini (free) → Claude (paid) → error
+
 export async function performOcrOnPdf(pdfUri: string): Promise<{
   ocrText: string;
   parsed: ParsedReceiptData;
 }> {
   const settings = await getSettings();
-  if (!settings.claudeApiKey) {
-    throw new Error('PDF_REQUIRES_CLAUDE');
+  if (!settings.geminiApiKey && !settings.claudeApiKey) {
+    throw new Error('PDF_NO_API_KEY');
   }
 
   const base64 = await FileSystem.readAsStringAsync(pdfUri, {
     encoding: FileSystem.EncodingType.Base64,
   });
 
+  // Prefer Gemini — free tier, natively supports PDF
+  if (settings.geminiApiKey) {
+    return callGeminiOcr(base64, 'application/pdf', settings.geminiApiKey);
+  }
+
+  // Fallback: Claude document block
   const response = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -213,10 +283,7 @@ export async function performOcrOnPdf(pdfUri: string): Promise<{
         {
           role: 'user',
           content: [
-            {
-              type: 'document',
-              source: { type: 'base64', media_type: 'application/pdf', data: base64 },
-            },
+            { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64 } },
             { type: 'text', text: RECEIPT_PROMPT },
           ],
         },

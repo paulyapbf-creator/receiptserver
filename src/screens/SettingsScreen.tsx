@@ -31,7 +31,7 @@ import type { AppSettings, OcrProvider, UpdateCheckResult } from '../types';
 export default function SettingsScreen() {
   const theme = useTheme();
 
-  const [settings, setSettings] = useState<AppSettings>({ hostUrl: '', googleVisionApiKey: '', claudeApiKey: '', selectedOcrProvider: 'google' });
+  const [settings, setSettings] = useState<AppSettings>({ hostUrl: '', googleVisionApiKey: '', claudeApiKey: '', geminiApiKey: '', selectedOcrProvider: 'google' });
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [receiptCount, setReceiptCount] = useState(0);
@@ -55,6 +55,7 @@ export default function SettingsScreen() {
   // API key visibility
   const [showGoogleKey, setShowGoogleKey] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
 
   useEffect(() => {
     loadSettings();
@@ -229,6 +230,26 @@ export default function SettingsScreen() {
               }
               placeholder="sk-ant-..."
             />
+
+            {/* Gemini API (PDF import) */}
+            <TextInput
+              label="Gemini API Key (PDF Import)"
+              value={settings.geminiApiKey}
+              onChangeText={v => { setSettings(s => ({ ...s, geminiApiKey: v })); setDirty(true); }}
+              mode="outlined"
+              secureTextEntry={!showGeminiKey}
+              style={[styles.input, { marginTop: 8 }]}
+              right={
+                <TextInput.Icon
+                  icon={showGeminiKey ? 'eye-off' : 'eye'}
+                  onPress={() => setShowGeminiKey(v => !v)}
+                />
+              }
+              placeholder="AIza... (from aistudio.google.com)"
+            />
+            <HelperText type="info" style={{ marginTop: -4 }}>
+              Free tier (1 500 req/day). Used for PDF extraction in the Import tab.
+            </HelperText>
 
             {/* Provider selector */}
             <Text variant="bodySmall" style={[styles.hint, { marginTop: 16, marginBottom: 8 }]}>

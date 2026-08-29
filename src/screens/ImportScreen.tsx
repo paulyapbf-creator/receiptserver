@@ -136,7 +136,7 @@ export default function ImportScreen() {
 
     const results: OcrResult[] = [];
     let noApiKey = false;
-    let pdfWithoutClaude = false;
+    let pdfWithoutKey = false;
 
     for (let i = 0; i < pickedFiles.length; i++) {
       const file = pickedFiles[i];
@@ -156,9 +156,9 @@ export default function ImportScreen() {
             } catch { /* skip */ }
           }
           break;
-        } else if (msg === 'PDF_REQUIRES_CLAUDE') {
-          pdfWithoutClaude = true;
-          console.warn(`Skipped PDF "${file.name}": Claude API key required`);
+        } else if (msg === 'PDF_NO_API_KEY') {
+          pdfWithoutKey = true;
+          console.warn(`Skipped PDF "${file.name}": no Gemini or Claude API key`);
         } else {
           console.warn(`File "${file.name}" OCR failed: ${msg}`);
         }
@@ -168,10 +168,10 @@ export default function ImportScreen() {
     setIsProcessing(false);
     setPickedFiles([]);
 
-    if (pdfWithoutClaude && results.length === 0) {
+    if (pdfWithoutKey && results.length === 0) {
       Alert.alert(
-        'PDF Requires Claude',
-        'PDF scanning requires a Claude API key. Please add your Claude API key in Settings, or use image files (JPG, PNG) with Google Vision.'
+        'API Key Required for PDF',
+        'PDF extraction requires a Gemini API key (free at aistudio.google.com) or a Claude API key. Add one in Settings, or use image files (JPG, PNG) with Google Vision.'
       );
       return;
     }
@@ -183,8 +183,8 @@ export default function ImportScreen() {
 
     if (noApiKey) {
       Alert.alert('OCR Not Configured', `No API key found. ${results.length} file(s) saved — you can enter details manually.`);
-    } else if (pdfWithoutClaude) {
-      Alert.alert('Some PDFs Skipped', `PDFs were skipped (Claude API key required). ${results.length} other file(s) processed.`);
+    } else if (pdfWithoutKey) {
+      Alert.alert('Some PDFs Skipped', `PDFs were skipped (Gemini or Claude API key required). ${results.length} other file(s) processed.`);
     }
 
     const [first, ...rest] = results;
@@ -274,7 +274,7 @@ export default function ImportScreen() {
             Supports JPG, PNG, and PDF.
           </Text>
           <Text variant="bodySmall" style={styles.emptyNote}>
-            PDFs require a Claude API key (Settings).
+            PDFs require a Gemini API key (free) or Claude API key — see Settings.
           </Text>
           <Button
             mode="contained"

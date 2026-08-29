@@ -44,6 +44,7 @@ export interface AppSettings {
   hostUrl: string;
   googleVisionApiKey: string;
   claudeApiKey: string;
+  geminiApiKey: string;
   selectedOcrProvider: OcrProvider;
 }
 
