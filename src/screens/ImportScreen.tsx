@@ -147,7 +147,7 @@ export default function ImportScreen() {
         results.push({ savedUri, ocrText, parsed, originalName: file.name });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : '';
-        if (msg === 'NO_API_KEY' || msg === 'NO_GOOGLE_API_KEY' || msg === 'NO_CLAUDE_API_KEY') {
+        if (msg === 'NO_API_KEY' || msg === 'NO_GOOGLE_API_KEY' || msg === 'NO_CLAUDE_API_KEY' || msg === 'NO_GEMINI_API_KEY') {
           noApiKey = true;
           for (let j = i; j < pickedFiles.length; j++) {
             try {

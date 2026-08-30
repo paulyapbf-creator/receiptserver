@@ -231,9 +231,9 @@ export default function SettingsScreen() {
               placeholder="sk-ant-..."
             />
 
-            {/* Gemini API (PDF import) */}
+            {/* Gemini API */}
             <TextInput
-              label="Gemini API Key (PDF Import)"
+              label="Gemini API Key"
               value={settings.geminiApiKey}
               onChangeText={v => { setSettings(s => ({ ...s, geminiApiKey: v })); setDirty(true); }}
               mode="outlined"
@@ -248,7 +248,7 @@ export default function SettingsScreen() {
               placeholder="AIza... (from aistudio.google.com)"
             />
             <HelperText type="info" style={{ marginTop: -4 }}>
-              Free tier (1 500 req/day). Used for PDF extraction in the Import tab.
+              Free tier (1 500 req/day). Used for image &amp; PDF scanning, and PDF import.
             </HelperText>
 
             {/* Provider selector */}
@@ -256,10 +256,16 @@ export default function SettingsScreen() {
               Select OCR provider to use:
             </Text>
             <View style={styles.providerRow}>
-              {(['google', 'claude'] as OcrProvider[]).map(provider => {
+              {(['google', 'gemini', 'claude'] as OcrProvider[]).map(provider => {
                 const selected = settings.selectedOcrProvider === provider;
-                const hasKey = provider === 'google' ? !!settings.googleVisionApiKey : !!settings.claudeApiKey;
-                const label = provider === 'google' ? 'Google Vision' : 'Claude (Anthropic)';
+                const hasKey = provider === 'google'
+                  ? !!settings.googleVisionApiKey
+                  : provider === 'gemini'
+                  ? !!settings.geminiApiKey
+                  : !!settings.claudeApiKey;
+                const label = provider === 'google' ? 'Google Vision'
+                  : provider === 'gemini' ? 'Gemini (Free)'
+                  : 'Claude';
                 return (
                   <Chip
                     key={provider}
@@ -275,7 +281,7 @@ export default function SettingsScreen() {
               })}
             </View>
 
-            {!settings.googleVisionApiKey && !settings.claudeApiKey && (
+            {!settings.googleVisionApiKey && !settings.claudeApiKey && !settings.geminiApiKey && (
               <HelperText type="info">
                 Without an API key, you can still add receipts manually.
               </HelperText>
@@ -283,6 +289,11 @@ export default function SettingsScreen() {
             {settings.selectedOcrProvider === 'google' && !settings.googleVisionApiKey && (
               <HelperText type="error">
                 Google Vision is selected but no API key is entered.
+              </HelperText>
+            )}
+            {settings.selectedOcrProvider === 'gemini' && !settings.geminiApiKey && (
+              <HelperText type="error">
+                Gemini is selected but no API key is entered.
               </HelperText>
             )}
             {settings.selectedOcrProvider === 'claude' && !settings.claudeApiKey && (

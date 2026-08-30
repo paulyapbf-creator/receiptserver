@@ -38,7 +38,7 @@ export interface SortConfig {
 }
 
 export type { ReceiptCategory, CurrencyCode } from '../utils/receiptParser';
-export type OcrProvider = 'google' | 'claude';
+export type OcrProvider = 'google' | 'claude' | 'gemini';
 
 export interface AppSettings {
   hostUrl: string;

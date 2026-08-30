@@ -122,7 +122,8 @@ export default function ScanScreen() {
           err instanceof Error &&
           (err.message === 'NO_API_KEY' ||
             err.message === 'NO_GOOGLE_API_KEY' ||
-            err.message === 'NO_CLAUDE_API_KEY')
+            err.message === 'NO_CLAUDE_API_KEY' ||
+            err.message === 'NO_GEMINI_API_KEY')
         ) {
           noApiKey = true;
           // Save remaining photos as manual-entry results

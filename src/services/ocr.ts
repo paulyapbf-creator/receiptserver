@@ -172,18 +172,21 @@ export async function callClaudeOcr(
 }
 
 // Full pipeline: image URI → structured receipt fields
-// Prefers Google Vision API if key is set, falls back to Claude API
 export async function performOcrOnImage(imageUri: string): Promise<{
   ocrText: string;
   parsed: ParsedReceiptData;
 }> {
   const settings = await getSettings();
-
   const base64 = await prepareImageForOcr(imageUri);
 
   if (settings.selectedOcrProvider === 'google') {
     if (!settings.googleVisionApiKey) throw new Error('NO_GOOGLE_API_KEY');
     return callGoogleVisionOcr(base64, settings.googleVisionApiKey);
+  }
+
+  if (settings.selectedOcrProvider === 'gemini') {
+    if (!settings.geminiApiKey) throw new Error('NO_GEMINI_API_KEY');
+    return callGeminiOcr(base64, 'image/jpeg', settings.geminiApiKey);
   }
 
   if (!settings.claudeApiKey) throw new Error('NO_CLAUDE_API_KEY');
