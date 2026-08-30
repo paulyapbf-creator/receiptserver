@@ -137,6 +137,7 @@ export default function ImportScreen() {
     const results: OcrResult[] = [];
     let noApiKey = false;
     let pdfWithoutKey = false;
+    let lastApiError = '';
 
     for (let i = 0; i < pickedFiles.length; i++) {
       const file = pickedFiles[i];
@@ -158,8 +159,9 @@ export default function ImportScreen() {
           break;
         } else if (msg === 'PDF_NO_API_KEY') {
           pdfWithoutKey = true;
-          console.warn(`Skipped PDF "${file.name}": no Gemini or Claude API key`);
         } else {
+          // Capture actual API error for display
+          if (!lastApiError) lastApiError = msg;
           console.warn(`File "${file.name}" OCR failed: ${msg}`);
         }
       }
@@ -177,7 +179,10 @@ export default function ImportScreen() {
     }
 
     if (results.length === 0) {
-      Alert.alert('No Results', 'Could not process any of the selected files. Check your API key in Settings.');
+      const detail = lastApiError
+        ? `\n\nError: ${lastApiError}`
+        : '\n\nMake sure your API key in Settings is correct (Gemini keys start with "AIza").';
+      Alert.alert('Processing Failed', `Could not extract data from any file.${detail}`);
       return;
     }
 
