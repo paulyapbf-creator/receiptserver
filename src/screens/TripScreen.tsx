@@ -19,14 +19,14 @@ import {
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { getAllTrips, getReceiptsByTrip, deleteTrip } from '../services/database';
-import { formatCurrency, formatDate } from '../utils/receiptParser';
+import { formatCurrency, formatDate, formatReceiptTotals } from '../utils/receiptParser';
 import type { Trip, RootStackParamList } from '../types';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 interface TripWithStats extends Trip {
   receiptCount: number;
-  totalAmount: number;
+  currencyTotals: Record<string, number>;
 }
 
 export default function TripScreen() {
@@ -41,11 +41,11 @@ export default function TripScreen() {
       const withStats = await Promise.all(
         allTrips.map(async trip => {
           const receipts = await getReceiptsByTrip(trip.id);
-          return {
-            ...trip,
-            receiptCount: receipts.length,
-            totalAmount: receipts.reduce((s, r) => s + r.amount, 0),
-          };
+          const currencyTotals: Record<string, number> = {};
+          for (const r of receipts) {
+            currencyTotals[r.currency] = (currencyTotals[r.currency] ?? 0) + r.amount;
+          }
+          return { ...trip, receiptCount: receipts.length, currencyTotals };
         })
       );
       setTrips(withStats);
@@ -93,9 +93,13 @@ export default function TripScreen() {
             <Text variant="titleMedium" style={styles.tripTitle} numberOfLines={1}>
               {item.description}
             </Text>
-            <Text variant="titleMedium" style={styles.amountText}>
-              {formatCurrency(item.totalAmount)}
-            </Text>
+            <View style={styles.amountCol}>
+              {Object.entries(item.currencyTotals).map(([currency, amount]) => (
+                <Text key={currency} variant="titleMedium" style={styles.amountText}>
+                  {formatCurrency(amount, currency)}
+                </Text>
+              ))}
+            </View>
           </View>
           <View style={styles.cardMeta}>
             <Chip icon="calendar-range" compact style={styles.dateChip} textStyle={styles.chipText}>
@@ -143,9 +147,6 @@ export default function TripScreen() {
               <Text variant="bodySmall" style={styles.summaryText}>
                 {trips.length} trip{trips.length !== 1 ? 's' : ''}
               </Text>
-              <Text variant="bodySmall" style={styles.summaryAmount}>
-                Total: {formatCurrency(trips.reduce((s, t) => s + t.totalAmount, 0))}
-              </Text>
             </Surface>
           ) : null
         }
@@ -184,6 +185,7 @@ const styles = StyleSheet.create({
   cardContent: { paddingVertical: 8 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 },
   tripTitle: { fontWeight: 'bold', color: '#1A1A1A', flex: 1, marginRight: 8 },
+  amountCol: { alignItems: 'flex-end' },
   amountText: { color: '#1B5E20', fontWeight: 'bold' },
   cardMeta: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   dateChip: { backgroundColor: '#E8F5E9' },

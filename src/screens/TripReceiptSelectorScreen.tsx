@@ -86,10 +86,10 @@ export default function TripReceiptSelectorScreen() {
   };
 
   const selectedReceipts = receipts.filter(r => selected.has(r.id));
-  const totalSelected = selectedReceipts.reduce((s, r) => s + r.amount, 0);
-  const selectedCurrency = selectedReceipts.length > 0 && selectedReceipts.every(r => r.currency === selectedReceipts[0].currency)
-    ? selectedReceipts[0].currency
-    : undefined;
+  const selectedTotals: Record<string, number> = {};
+  for (const r of selectedReceipts) {
+    selectedTotals[r.currency] = (selectedTotals[r.currency] ?? 0) + r.amount;
+  }
 
   const renderItem = ({ item }: { item: Receipt }) => {
     const isInThisTrip = item.tripId === tripId;
@@ -164,9 +164,13 @@ export default function TripReceiptSelectorScreen() {
           <Text variant="bodySmall" style={styles.summaryText}>
             {selected.size} selected
           </Text>
-          <Text variant="bodySmall" style={styles.summaryAmount}>
-            Total: {selectedCurrency ? formatCurrency(totalSelected, selectedCurrency) : `Mixed ${totalSelected.toFixed(2)}`}
-          </Text>
+          <View style={styles.summaryAmountCol}>
+            {Object.entries(selectedTotals).map(([currency, amount]) => (
+              <Text key={currency} variant="bodySmall" style={styles.summaryAmount}>
+                {formatCurrency(amount, currency)}
+              </Text>
+            ))}
+          </View>
         </Surface>
       )}
 
@@ -217,6 +221,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#E8F5E9',
   },
   summaryText: { color: '#2E7D32' },
+  summaryAmountCol: { alignItems: 'flex-end' },
   summaryAmount: { color: '#1B5E20', fontWeight: 'bold' },
   list: { paddingBottom: 100 },
   receiptRow: {

@@ -235,12 +235,10 @@ export default function LocalFormScreen() {
   };
 
   const selectedReceipts = displayReceipts.filter(r => selected.has(r.id));
-  const totalAmount = selectedReceipts.reduce((s, r) => s + r.amount, 0);
-  const currency =
-    selectedReceipts.length > 0 &&
-    selectedReceipts.every(r => r.currency === selectedReceipts[0].currency)
-      ? selectedReceipts[0].currency
-      : undefined;
+  const currencyTotals: Record<string, number> = {};
+  for (const r of selectedReceipts) {
+    currencyTotals[r.currency] = (currencyTotals[r.currency] ?? 0) + r.amount;
+  }
 
   return (
     <KeyboardAvoidingView
@@ -377,11 +375,13 @@ export default function LocalFormScreen() {
               Receipts ({selected.size} selected)
             </Text>
             {selected.size > 0 && (
-              <Text variant="titleSmall" style={styles.totalAmount}>
-                {currency
-                  ? formatCurrency(totalAmount, currency)
-                  : `Mixed ${totalAmount.toFixed(2)}`}
-              </Text>
+              <View style={styles.amountCol}>
+                {Object.entries(currencyTotals).map(([currency, amount]) => (
+                  <Text key={currency} variant="titleSmall" style={styles.totalAmount}>
+                    {formatCurrency(amount, currency)}
+                  </Text>
+                ))}
+              </View>
             )}
           </View>
           <Text variant="bodySmall" style={styles.hintText}>
@@ -489,6 +489,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 4,
   },
+  amountCol: { alignItems: 'flex-end' },
   totalAmount: { color: '#1B5E20', fontWeight: 'bold' },
   hintText: { color: '#999', fontStyle: 'italic', marginBottom: 12 },
   emptyText: { color: '#999', fontStyle: 'italic' },

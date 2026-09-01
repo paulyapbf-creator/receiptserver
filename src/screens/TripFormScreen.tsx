@@ -137,7 +137,10 @@ export default function TripFormScreen() {
     );
   };
 
-  const totalAmount = tripReceipts.reduce((s, r) => s + r.amount, 0);
+  const currencyTotals: Record<string, number> = {};
+  for (const r of tripReceipts) {
+    currencyTotals[r.currency] = (currencyTotals[r.currency] ?? 0) + r.amount;
+  }
 
   if (loading) {
     return (
@@ -229,9 +232,13 @@ export default function TripFormScreen() {
                 Receipts ({tripReceipts.length})
               </Text>
               {tripReceipts.length > 0 && (
-                <Text variant="titleSmall" style={styles.totalAmount}>
-                  {formatCurrency(totalAmount)}
-                </Text>
+                <View style={styles.amountCol}>
+                  {Object.entries(currencyTotals).map(([currency, amount]) => (
+                    <Text key={currency} variant="titleSmall" style={styles.totalAmount}>
+                      {formatCurrency(amount, currency)}
+                    </Text>
+                  ))}
+                </View>
               )}
             </View>
 
@@ -291,6 +298,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 12,
   },
+  amountCol: { alignItems: 'flex-end' },
   totalAmount: { color: '#1B5E20', fontWeight: 'bold' },
   emptyText: { color: '#999', fontStyle: 'italic' },
   divider: { marginVertical: 8 },

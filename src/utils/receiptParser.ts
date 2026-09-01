@@ -157,6 +157,9 @@ const TOTAL_T1: RegExp[] = [
   /amount\s+due/i,
   /amount\s+payable/i,
   /amount\s+paid/i,
+  /amt\s+due/i,
+  /amt\s+payable/i,
+  /amt\s+paid/i,
   /total\s+to\s+pay/i,
   /total\s+due/i,
   /total\s+bill/i,
@@ -170,6 +173,18 @@ const TOTAL_T1: RegExp[] = [
   /amaun\s+terimaan/i,
   /bayaran\s+akhir/i,
   /total\s+sales/i,
+  /balance\s+due/i,
+  /total\s+payable/i,
+  /room\s+rate/i,
+  /room\s+charge/i,
+  /room\s+total/i,
+  /room\s+amount/i,
+  /total\s+paid/i,
+  /total\s+fare/i,
+  /fare\s+total/i,
+  /trip\s+fare/i,
+  /you\s+paid/i,
+  /charged\s+to/i,
 ];
 
 // For extractCurrency — combined list (all tiers)
@@ -184,30 +199,78 @@ function parseAmt(s: string): number {
   return isNaN(n) ? 0 : n;
 }
 
-// Matches currency symbol AFTER the number: "850,000 VND" | "1,200,000₫"
-const CURRENCY_SUFFIX_RE = /([\d,]+(?:\.\d{1,2})?)\s*(?:rm|myr|vnd|thb|sgd|jpy|idr|usd|\$|€|£|¥|₫|฿)/i;
+// Parse a number where dots are used as thousand separators: "170.000" → 170000, "17.067.200" → 17067200
+function parseAmtDotThousand(s: string): number {
+  const n = parseFloat(s.replace(/\./g, ''));
+  return isNaN(n) ? 0 : n;
+}
 
-// Extract an amount from a single line — tries currency-prefixed, then suffix, then bare decimal, then whole numbers
-function amountFromLine(line: string): number {
-  // Currency-prefixed: RM 45.50  |  $ 100.00
-  const withCurrency = line.match(CURRENCY_AMOUNT_RE);
-  if (withCurrency) {
-    const a = parseAmt(withCurrency[1]);
+// Zero-decimal currencies where dots are thousand separators, not decimal points
+const DOT_THOUSAND_CURRENCIES = new Set(['VND', 'IDR', 'JPY', 'KRW']);
+
+// Matches currency symbol AFTER the number: "850,000 VND" | "1,200,000₫" | "170.000₫"
+const CURRENCY_SUFFIX_RE = /([\d,.]+)\s*(?:rm|myr|vnd|thb|sgd|jpy|idr|usd|\$|€|£|¥|₫|฿)/i;
+
+// Multiple dot-groups: definitely dot-thousand (e.g. 17.067.200)
+const MULTI_DOT_THOUSAND_RE = /\b(\d{1,3}(?:\.\d{3}){2,})\b/;
+// Single dot-group: ambiguous — only treat as thousands for DOT_THOUSAND_CURRENCIES
+const SINGLE_DOT_THOUSAND_RE = /\b(\d{1,3}\.\d{3})\b/;
+
+// Extract an amount from a single line with optional currency context
+function amountFromLine(line: string, currency?: string): number {
+  const isDotThousandCurrency = currency ? DOT_THOUSAND_CURRENCIES.has(currency) : false;
+
+  // Currency-prefixed with dot-thousand: ₫170.000  |  VND 17.067.200
+  const withCurrencyRaw = line.match(CURRENCY_AMOUNT_RE);
+  if (withCurrencyRaw) {
+    const raw = withCurrencyRaw[1];
+    // Check if the captured number itself uses dot-thousands
+    if (isDotThousandCurrency && /^\d{1,3}(?:\.\d{3})+$/.test(raw)) {
+      const a = parseAmtDotThousand(raw);
+      if (a > 0) return a;
+    }
+    const a = parseAmt(raw);
     if (a > 0) return a;
   }
-  // Currency-suffixed: 850,000 VND  |  1,200,000₫
+
+  // Currency-suffixed: 850,000 VND  |  170.000₫  |  17.067.200 VND
   const withSuffix = line.match(CURRENCY_SUFFIX_RE);
   if (withSuffix) {
-    const a = parseAmt(withSuffix[1]);
+    const raw = withSuffix[1];
+    if (/^\d{1,3}(?:\.\d{3})+$/.test(raw)) {
+      const a = parseAmtDotThousand(raw);
+      if (a > 0) return a;
+    }
+    const a = parseAmt(raw);
     if (a > 0) return a;
   }
+
+  // Multi-dot thousand: 17.067.200 (unambiguous — multiple dot-groups)
+  const multiDot = line.match(MULTI_DOT_THOUSAND_RE);
+  if (multiDot) {
+    const a = parseAmtDotThousand(multiDot[1]);
+    if (a > 0) return a;
+  }
+
+  // Single dot-group (VND/IDR/JPY context only): 170.000 → 170000
+  if (isDotThousandCurrency) {
+    const singleDot = line.match(SINGLE_DOT_THOUSAND_RE);
+    if (singleDot) {
+      const a = parseAmtDotThousand(singleDot[1]);
+      if (a > 0) return a;
+    }
+  }
+
   // Bare decimal (exactly 2 d.p.): 45.50
-  const bare = line.match(/\b([\d,]+\.\d{2})\b/);
-  if (bare) {
-    const a = parseAmt(bare[1]);
-    if (a > 0) return a;
+  if (!isDotThousandCurrency) {
+    const bare = line.match(/\b([\d,]+\.\d{2})\b/);
+    if (bare) {
+      const a = parseAmt(bare[1]);
+      if (a > 0) return a;
+    }
   }
-  // Bare whole number with comma-thousand separators: 850,000 (VND/IDR style)
+
+  // Bare whole number with comma-thousand separators: 850,000
   const bareWhole = line.match(/\b(\d{1,3}(?:,\d{3})+)\b/);
   if (bareWhole) {
     const a = parseAmt(bareWhole[1]);
@@ -216,34 +279,63 @@ function amountFromLine(line: string): number {
   return 0;
 }
 
-// Search bottom-to-top for a keyword match and return its associated amount
-function scanForTotal(lines: string[], keywords: RegExp[]): number {
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i];
-    if (!keywords.some(kw => kw.test(line))) continue;
+// Returns amount only if line has a currency symbol (prefix or suffix) — more reliable than bare numbers
+function amountFromLineCurrencyTagged(line: string, currency?: string): number {
+  const isDotThousandCurrency = currency ? DOT_THOUSAND_CURRENCIES.has(currency) : false;
 
-    // Amount on the same line (e.g., "TOTAL    RM 45.50")
-    const sameLineAmt = amountFromLine(line);
-    if (sameLineAmt > 0) return sameLineAmt;
-
-    // Amount on the next line below
-    if (i + 1 < lines.length) {
-      const a = amountFromLine(lines[i + 1]);
-      if (a > 0) return a;
-    }
-
-    // Amount on the line above (uncommon)
-    if (i > 0) {
-      const a = amountFromLine(lines[i - 1]);
-      if (a > 0) return a;
-    }
+  const withCurrency = line.match(CURRENCY_AMOUNT_RE);
+  if (withCurrency) {
+    const raw = withCurrency[1];
+    if (isDotThousandCurrency && /^\d{1,3}(?:\.\d{3})+$/.test(raw)) return parseAmtDotThousand(raw);
+    return parseAmt(raw) || 0;
   }
+
+  const withSuffix = line.match(CURRENCY_SUFFIX_RE);
+  if (withSuffix) {
+    const raw = withSuffix[1];
+    if (/^\d{1,3}(?:\.\d{3})+$/.test(raw)) return parseAmtDotThousand(raw);
+    return parseAmt(raw) || 0;
+  }
+
   return 0;
 }
 
-function extractAmount(lines: string[]): number {
+// Search bottom-to-top for a keyword match and return its associated amount.
+// Two-pass: first prefer currency-tagged amounts (e.g. "49.920 đ"), then fall back to bare numbers.
+// This prevents picking up a breakdown line (e.g. "1.920") when the real total has a currency symbol.
+function scanForTotal(lines: string[], keywords: RegExp[], currency?: string): number {
+  const getCandidates = (i: number) => [
+    lines[i],
+    i + 1 < lines.length ? lines[i + 1] : '',
+    i > 0 ? lines[i - 1] : '',
+  ];
+
+  // Pass 1: currency-tagged amounts only
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!keywords.some(kw => kw.test(lines[i]))) continue;
+    for (const c of getCandidates(i)) {
+      if (!c) continue;
+      const a = amountFromLineCurrencyTagged(c, currency);
+      if (a > 0) return a;
+    }
+  }
+
+  // Pass 2: bare amounts (no currency symbol required)
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!keywords.some(kw => kw.test(lines[i]))) continue;
+    for (const c of getCandidates(i)) {
+      if (!c) continue;
+      const a = amountFromLine(c, currency);
+      if (a > 0) return a;
+    }
+  }
+
+  return 0;
+}
+
+function extractAmount(lines: string[], currency?: string): number {
   // Tier 1: explicit grand/final total labels
-  const t1 = scanForTotal(lines, TOTAL_T1);
+  const t1 = scanForTotal(lines, TOTAL_T1, currency);
   if (t1 > 0) return t1;
 
   // Tier 2: plain "total" — but NOT subtotal lines
@@ -252,50 +344,75 @@ function extractAmount(lines: string[]): number {
     return /\btotal\b/.test(l) && !/\bsub/.test(l);
   });
   if (plainTotalLines.length > 0) {
-    // Pick the bottommost plain-total line
     const { line, i } = plainTotalLines[plainTotalLines.length - 1];
-    const a = amountFromLine(line)
-      || (i + 1 < lines.length ? amountFromLine(lines[i + 1]) : 0)
-      || (i > 0 ? amountFromLine(lines[i - 1]) : 0);
+    const a = amountFromLine(line, currency)
+      || (i + 1 < lines.length ? amountFromLine(lines[i + 1], currency) : 0)
+      || (i > 0 ? amountFromLine(lines[i - 1], currency) : 0);
     if (a > 0) return a;
   }
 
-  // Tier 3: subtotal (last resort before fallback)
-  const t3 = scanForTotal(lines, [/sub\s*total/i, /subtotal/i]);
+  // Tier 3: subtotal
+  const t3 = scanForTotal(lines, [/sub\s*total/i, /subtotal/i], currency);
   if (t3 > 0) return t3;
 
-  // Fallback 1: largest currency-associated amount in the document (prefix or suffix)
-  let maxAmount = 0;
-  for (const line of lines) {
-    // Currency prefix: RM/$ etc. before number
-    for (const hit of line.matchAll(
-      /(?:rm|myr|vnd|thb|sgd|jpy|idr|usd|\$|€|£|¥|₫|฿)\s*([\d,]+(?:\.\d{1,2})?)/gi
-    )) {
-      const a = parseAmt(hit[1]);
-      if (a > maxAmount) maxAmount = a;
-    }
-    // Currency suffix: number before VND/₫ etc.
-    for (const hit of line.matchAll(
-      /([\d,]+(?:\.\d{1,2})?)\s*(?:rm|myr|vnd|thb|sgd|jpy|idr|usd|\$|€|£|¥|₫|฿)/gi
-    )) {
-      const a = parseAmt(hit[1]);
-      if (a > maxAmount) maxAmount = a;
-    }
-  }
-  if (maxAmount > 0) return maxAmount;
+  // Lines to skip in fallback scans: change, qty, distance, time-of-day, address noise
+  const isNoiseLine = (l: string) =>
+    /\b(change|kembalian|baki|qty|quantity)\b/i.test(l) ||
+    /\b\d+(\.\d+)?\s*km\b/i.test(l) ||        // "12.17 km"
+    /\b\d+\s*min(s|utes?)?\b/i.test(l) ||      // "14 mins"
+    /\b\d{1,2}:\d{2}\s*(am|pm)\b/i.test(l) ||  // "12:23AM"
+    /^(jalan|no\.|lorong|persiaran|section|blok|block|floor|tingkat|level)\b/i.test(l);
 
-  // Fallback 2: largest bare decimal (2 d.p.) or comma-thousand whole number
-  for (const line of lines) {
+  // Fallback 1: bottom 15 rows (skipping noise lines)
+  const tailLines = lines.slice(-15);
+  for (let i = tailLines.length - 1; i >= 0; i--) {
+    const line = tailLines[i];
+    if (isNoiseLine(line)) continue;
+    const a = amountFromLine(line, currency);
+    if (a > 0) return a;
+  }
+
+  // Fallback 2: bottom 25 rows — dot-thousand aware
+  const isDotThousand = currency ? DOT_THOUSAND_CURRENCIES.has(currency) : false;
+  const tailLines2 = lines.slice(-25);
+  for (let i = tailLines2.length - 1; i >= 0; i--) {
+    const line = tailLines2[i];
+    if (isNoiseLine(line)) continue;
+    if (isDotThousand) {
+      for (const hit of line.matchAll(/\b(\d{1,3}(?:\.\d{3}){2,})\b/g)) {
+        const a = parseAmtDotThousand(hit[1]);
+        if (a > 0) return a;
+      }
+      for (const hit of line.matchAll(/\b(\d{1,3}\.\d{3})\b/g)) {
+        const a = parseAmtDotThousand(hit[1]);
+        if (a > 0) return a;
+      }
+    }
     for (const hit of line.matchAll(/([\d,]+\.\d{2})\b/g)) {
       const a = parseAmt(hit[1]);
-      if (a > maxAmount) maxAmount = a;
+      if (a > 0) return a;
     }
     for (const hit of line.matchAll(/\b(\d{1,3}(?:,\d{3})+)\b/g)) {
       const a = parseAmt(hit[1]);
-      if (a > maxAmount) maxAmount = a;
+      if (a > 0) return a;
     }
   }
-  return maxAmount;
+
+  // Fallback 3: full document scan — find any currency-prefixed amount (e.g. "RM 18.00" in Grab receipts)
+  // Scan bottom-to-top so the last currency-amount in the doc is preferred
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (isNoiseLine(line)) continue;
+    const withCurrency = line.match(CURRENCY_AMOUNT_RE);
+    if (withCurrency) {
+      const raw = withCurrency[1];
+      const a = (isDotThousand && /^\d{1,3}(?:\.\d{3})+$/.test(raw))
+        ? parseAmtDotThousand(raw)
+        : parseAmt(raw);
+      if (a > 0) return a;
+    }
+  }
+  return 0;
 }
 
 // ─── Merchant Name ────────────────────────────────────────────────────────────
@@ -382,11 +499,11 @@ const CATEGORY_RULES: { category: ReceiptCategory; pattern: RegExp }[] = [
   },
   {
     category: 'Hotel & Accommodation',
-    pattern: /hotel|motel|hostel|accommodation|room|lodge|inn|resort|chalet|suite|airbnb|penginapan|bilik|homestay|villa|apartment\s*stay|serviced\s*apartment/i,
+    pattern: /hotel|motel|hostel|accommodation|room|lodge|inn|resort|chalet|suite|airbnb|penginapan|bilik|homestay|villa|apartment\s*stay|serviced\s*apartment|arrival|departure|reservation|check[\s\-]?in|check[\s\-]?out|night\s*stay|room\s*rate|room\s*charge|folio|guest\s*name|guest\s*room|overnight|bed\s*&\s*breakfast|b&b|lodging/i,
   },
   {
     category: 'Transport & Fuel',
-    pattern: /grab|taxi|uber|lyft|bus|train|ktm|lrt|mrt|flight|airline|petrol|fuel|diesel|toll|parking|car\s*park|car\s*rental|airport|grab\s*car|e-hailing|myrapid|petronas|shell|petron|bhp\s*petrol|caltex/i,
+    pattern: /grab|gojek|taxi|uber|lyft|bus|train|ktm|lrt|mrt|flight|airline|petrol|fuel|diesel|toll|parking|car\s*park|car\s*rental|airport|grab\s*car|grab\s*e[\s\-]?receipt|e[\s\-]?hailing|myrapid|petronas|shell|petron|bhp\s*petrol|caltex|tyre|tire|battery|brake|wiper|engine\s*oil|motor\s*oil|lubricant|fluid|workshop|auto\s*service|car\s*service|service\s*centre|service\s*center|mechanic|automotive|spare\s*part|spare\s*parts|tinted|car\s*wash|carwash|windscreen|absorber|alignment|balancing|transmission|radiator|alternator|timing\s*belt|exhaust|muffler|rim|alloy/i,
   },
   {
     category: 'Groceries',
@@ -432,8 +549,8 @@ export function parseReceiptText(ocrText: string): ParsedReceiptData {
 
   const date         = extractDate(lines);
   const merchantName = extractMerchantName(lines);
-  const amount       = extractAmount(lines);
   const currency     = extractCurrency(lines, TOTAL_KEYWORDS);
+  const amount       = extractAmount(lines, currency);
   const description  = categorizeReceipt(merchantName, ocrText);
 
   return { date, merchantName, description, amount, currency };
@@ -450,6 +567,20 @@ function addThousandSeparators(numStr: string): string {
 export function formatCurrency(amount: number, currency = 'MYR'): string {
   const prefix = currencySymbol(currency);
   return `${prefix} ${addThousandSeparators(amount.toFixed(2))}`;
+}
+
+/**
+ * Group an array of receipts by currency and return a display string
+ * e.g. "₫ 37,965,782.00 · RM 18.00"
+ */
+export function formatReceiptTotals(receipts: { amount: number; currency: string }[]): string {
+  const totals: Record<string, number> = {};
+  for (const r of receipts) {
+    totals[r.currency] = (totals[r.currency] ?? 0) + r.amount;
+  }
+  return Object.entries(totals)
+    .map(([currency, amount]) => formatCurrency(amount, currency))
+    .join(' · ');
 }
 
 /** Format a number for display in an amount input field: 999,999,999.00 */
@@ -487,6 +618,42 @@ export function todayIso(): string {
 
 export function todayDisplay(): string {
   return isoToDisplay(todayIso());
+}
+
+const MONTH_NAMES = [
+  'January','February','March','April','May','June',
+  'July','August','September','October','November','December',
+];
+const MONTH_SHORT = [
+  'Jan','Feb','Mar','Apr','May','Jun',
+  'Jul','Aug','Sep','Oct','Nov','Dec',
+];
+
+export function getMonthRange(year: number, month: number): { dateFrom: string; dateTo: string; label: string } {
+  const mm = String(month).padStart(2, '0');
+  const dateFrom = `${year}-${mm}-01`;
+  const lastDay = new Date(year, month, 0).getDate();
+  const dateTo = `${year}-${mm}-${String(lastDay).padStart(2, '0')}`;
+  return { dateFrom, dateTo, label: `${MONTH_NAMES[month - 1]} ${year}` };
+}
+
+export function getWeekRange(isoDate: string): { dateFrom: string; dateTo: string; label: string } {
+  const d = new Date(isoDate + 'T00:00:00');
+  const dow = d.getDay();
+  const diffToMon = dow === 0 ? -6 : 1 - dow;
+  const monday = new Date(d);
+  monday.setDate(d.getDate() + diffToMon);
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+
+  const fmt = (dt: Date): string => dt.toISOString().split('T')[0];
+  const short = (dt: Date): string => `${dt.getDate()} ${MONTH_SHORT[dt.getMonth()]}`;
+
+  const jan1 = new Date(monday.getFullYear(), 0, 1);
+  const weekNum = Math.ceil(((monday.getTime() - jan1.getTime()) / 86400000 + jan1.getDay() + 1) / 7);
+
+  const label = `Week ${weekNum} · ${short(monday)}–${short(sunday)} ${sunday.getFullYear()}`;
+  return { dateFrom: fmt(monday), dateTo: fmt(sunday), label };
 }
 
 export function compareSemver(a: string, b: string): number {

@@ -26,8 +26,7 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 interface PeriodWithStats extends LocalPeriod {
   receiptCount: number;
-  totalAmount: number;
-  currency: string | undefined;
+  currencyTotals: Record<string, number>;
 }
 
 const TYPE_ICON: Record<string, string> = {
@@ -54,16 +53,11 @@ export default function LocalScreen() {
       const withStats = await Promise.all(
         all.map(async period => {
           const receipts = await getReceiptsByLocalPeriod(period.id);
-          const currency =
-            receipts.length > 0 && receipts.every(r => r.currency === receipts[0].currency)
-              ? receipts[0].currency
-              : undefined;
-          return {
-            ...period,
-            receiptCount: receipts.length,
-            totalAmount: receipts.reduce((s, r) => s + r.amount, 0),
-            currency,
-          };
+          const currencyTotals: Record<string, number> = {};
+          for (const r of receipts) {
+            currencyTotals[r.currency] = (currencyTotals[r.currency] ?? 0) + r.amount;
+          }
+          return { ...period, receiptCount: receipts.length, currencyTotals };
         })
       );
       setPeriods(withStats);
@@ -111,11 +105,13 @@ export default function LocalScreen() {
             <Text variant="titleMedium" style={styles.periodTitle} numberOfLines={1}>
               {item.description}
             </Text>
-            <Text variant="titleMedium" style={styles.amountText}>
-              {item.currency
-                ? formatCurrency(item.totalAmount, item.currency)
-                : `Mixed ${item.totalAmount.toFixed(2)}`}
-            </Text>
+            <View style={styles.amountCol}>
+              {Object.entries(item.currencyTotals).map(([currency, amount]) => (
+                <Text key={currency} variant="titleMedium" style={styles.amountText}>
+                  {formatCurrency(amount, currency)}
+                </Text>
+              ))}
+            </View>
           </View>
           <View style={styles.cardMeta}>
             <Chip
@@ -213,6 +209,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   periodTitle: { fontWeight: 'bold', color: '#1A1A1A', flex: 1, marginRight: 8 },
+  amountCol: { alignItems: 'flex-end' },
   amountText: { color: '#1B5E20', fontWeight: 'bold' },
   cardMeta: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
   typeChip: { backgroundColor: '#E3F2FD' },
