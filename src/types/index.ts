@@ -10,6 +10,7 @@ export interface Receipt {
   createdAt: string;
   updatedAt: string;
   tripId: number | null;
+  localId: number | null;
   customerId: number | null;
   customerName: string;   // denormalised for display without joins
 }
@@ -29,6 +30,18 @@ export interface Trip {
   updatedAt: string;
 }
 
+export type LocalPeriodType = 'month' | 'week' | 'adhoc';
+
+export interface LocalPeriod {
+  id: number;
+  description: string;
+  periodType: LocalPeriodType;
+  dateFrom: string;   // YYYY-MM-DD
+  dateTo: string;     // YYYY-MM-DD
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type SortField = 'date' | 'merchantName' | 'description' | 'amount';
 export type SortOrder = 'asc' | 'desc';
 
@@ -38,13 +51,14 @@ export interface SortConfig {
 }
 
 export type { ReceiptCategory, CurrencyCode } from '../utils/receiptParser';
-export type OcrProvider = 'google' | 'claude' | 'gemini';
+export type OcrProvider = 'google' | 'claude' | 'gemini' | 'ocrspace';
 
 export interface AppSettings {
   hostUrl: string;
   googleVisionApiKey: string;
   claudeApiKey: string;
   geminiApiKey: string;
+  ocrSpaceApiKey: string;
   selectedOcrProvider: OcrProvider;
 }
 
@@ -74,11 +88,13 @@ export type RootStackParamList = {
   };
   TripForm: { tripId?: number };
   TripReceiptSelector: { tripId: number };
+  LocalForm: { localId?: number };
 };
 
 export type MainTabParamList = {
   Home: undefined;
   Trips: undefined;
+  Local: undefined;
   Scan: undefined;
   Import: undefined;
   Settings: undefined;

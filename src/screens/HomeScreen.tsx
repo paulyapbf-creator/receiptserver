@@ -18,7 +18,6 @@ import {
   Divider,
   useTheme,
   Surface,
-  Portal,
   FAB as PaperFAB,
 } from 'react-native-paper';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -47,7 +46,6 @@ export default function HomeScreen() {
   const [sortField, setSortField] = useState<SortField>('date');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
   const [menuVisible, setMenuVisible] = useState<number | null>(null);
-  const [fabOpen, setFabOpen] = useState(false);
 
   const loadReceipts = useCallback(async () => {
     try {
@@ -79,14 +77,15 @@ export default function HomeScreen() {
 
   const sortedReceipts = useMemo(() => {
     const q = searchQuery.toLowerCase();
+    const unassigned = receipts.filter(r => r.tripId == null && r.localId == null);
     const filtered = q
-      ? receipts.filter(
+      ? unassigned.filter(
           r =>
             r.merchantName.toLowerCase().includes(q) ||
             r.description.toLowerCase().includes(q) ||
             r.date.includes(q)
         )
-      : receipts;
+      : unassigned;
 
     return [...filtered].sort((a, b) => {
       let cmp = 0;
@@ -268,25 +267,12 @@ export default function HomeScreen() {
         }
       />
 
-      <Portal>
-        <PaperFAB.Group
-          open={fabOpen}
-          visible={true}
-          icon={fabOpen ? 'close' : 'plus'}
-          actions={[
-            {
-              icon: 'pencil',
-              label: 'Manual Entry',
-              onPress: () => {
-                setFabOpen(false);
-                navigation.navigate('ReceiptForm', {});
-              },
-            },
-          ]}
-          onStateChange={({ open }) => setFabOpen(open)}
-          fabStyle={{ backgroundColor: theme.colors.primary }}
-        />
-      </Portal>
+      <PaperFAB
+        icon="pencil"
+        style={[styles.fab, { backgroundColor: theme.colors.primary }]}
+        color="white"
+        onPress={() => navigation.navigate('ReceiptForm', {})}
+      />
     </View>
   );
 }
@@ -331,4 +317,5 @@ const styles = StyleSheet.create({
   emptyContainer: { padding: 40, alignItems: 'center' },
   emptyText: { color: '#666', textAlign: 'center' },
   emptyHint: { color: '#999', textAlign: 'center', marginTop: 8 },
+  fab: { position: 'absolute', right: 16, bottom: 24 },
 });

@@ -1,5 +1,5 @@
 import * as SQLite from 'expo-sqlite';
-import type { Receipt, Trip, Customer } from '../types';
+import type { Receipt, Trip, Customer, LocalPeriod, LocalPeriodType } from '../types';
 
 let db: SQLite.SQLiteDatabase | null = null;
 
@@ -32,6 +32,15 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
         name TEXT NOT NULL UNIQUE,
         created_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS local_periods (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        description TEXT NOT NULL,
+        period_type TEXT NOT NULL DEFAULT 'adhoc',
+        date_from TEXT NOT NULL,
+        date_to TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
     `);
     // Migrations — add columns if they don't exist yet
     const migrations = [
@@ -39,6 +48,7 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
       'ALTER TABLE receipts ADD COLUMN customer_id INTEGER REFERENCES customers(id)',
       'ALTER TABLE receipts ADD COLUMN customer_name TEXT NOT NULL DEFAULT ""',
       'ALTER TABLE receipts ADD COLUMN currency TEXT NOT NULL DEFAULT "MYR"',
+      'ALTER TABLE receipts ADD COLUMN local_id INTEGER REFERENCES local_periods(id)',
     ];
     for (const sql of migrations) {
       try { await db.execAsync(sql); } catch { /* already exists */ }
@@ -60,6 +70,7 @@ function rowToReceipt(row: Record<string, unknown>): Receipt {
     createdAt: row.created_at as string,
     updatedAt: row.updated_at as string,
     tripId: (row.trip_id as number | null) ?? null,
+    localId: (row.local_id as number | null) ?? null,
     customerId: (row.customer_id as number | null) ?? null,
     customerName: (row.customer_name as string) ?? '',
   };
@@ -309,6 +320,121 @@ export async function deleteTrip(id: number): Promise<void> {
     id
   );
   await database.runAsync('DELETE FROM trips WHERE id = ?', id);
+}
+
+// ─── Local Periods ────────────────────────────────────────────────────────────
+
+function rowToLocalPeriod(row: Record<string, unknown>): LocalPeriod {
+  return {
+    id: row.id as number,
+    description: row.description as string,
+    periodType: (row.period_type as LocalPeriodType) || 'adhoc',
+    dateFrom: row.date_from as string,
+    dateTo: row.date_to as string,
+    createdAt: row.created_at as string,
+    updatedAt: row.updated_at as string,
+  };
+}
+
+export async function getReceiptsByDateRange(dateFrom: string, dateTo: string): Promise<Receipt[]> {
+  const database = await getDb();
+  const rows = await database.getAllAsync<Record<string, unknown>>(
+    'SELECT * FROM receipts WHERE date >= ? AND date <= ? ORDER BY date DESC, created_at DESC',
+    dateFrom,
+    dateTo
+  );
+  return rows.map(rowToReceipt);
+}
+
+export async function getReceiptsByLocalPeriod(localId: number): Promise<Receipt[]> {
+  const database = await getDb();
+  const rows = await database.getAllAsync<Record<string, unknown>>(
+    'SELECT * FROM receipts WHERE local_id = ? ORDER BY date DESC, created_at DESC',
+    localId
+  );
+  return rows.map(rowToReceipt);
+}
+
+export async function setLocalReceipts(localId: number, receiptIds: number[]): Promise<void> {
+  const database = await getDb();
+  const now = new Date().toISOString();
+  // Unassign receipts currently in this local period that are no longer selected
+  await database.runAsync(
+    'UPDATE receipts SET local_id = NULL, updated_at = ? WHERE local_id = ?',
+    now,
+    localId
+  );
+  // Assign selected receipts (only if not already in a trip)
+  for (const id of receiptIds) {
+    await database.runAsync(
+      'UPDATE receipts SET local_id = ?, updated_at = ? WHERE id = ? AND trip_id IS NULL',
+      localId,
+      now,
+      id
+    );
+  }
+}
+
+export async function getAllLocalPeriods(): Promise<LocalPeriod[]> {
+  const database = await getDb();
+  const rows = await database.getAllAsync<Record<string, unknown>>(
+    'SELECT * FROM local_periods ORDER BY date_from DESC, created_at DESC'
+  );
+  return rows.map(rowToLocalPeriod);
+}
+
+export async function getLocalPeriodById(id: number): Promise<LocalPeriod | null> {
+  const database = await getDb();
+  const row = await database.getFirstAsync<Record<string, unknown>>(
+    'SELECT * FROM local_periods WHERE id = ?',
+    id
+  );
+  return row ? rowToLocalPeriod(row) : null;
+}
+
+export async function insertLocalPeriod(period: Omit<LocalPeriod, 'id' | 'createdAt' | 'updatedAt'>): Promise<number> {
+  const database = await getDb();
+  const now = new Date().toISOString();
+  const result = await database.runAsync(
+    'INSERT INTO local_periods (description, period_type, date_from, date_to, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    period.description,
+    period.periodType,
+    period.dateFrom,
+    period.dateTo,
+    now,
+    now
+  );
+  return result.lastInsertRowId;
+}
+
+export async function updateLocalPeriod(id: number, updates: Partial<Omit<LocalPeriod, 'id' | 'createdAt'>>): Promise<void> {
+  const database = await getDb();
+  const now = new Date().toISOString();
+  await database.runAsync(
+    `UPDATE local_periods SET
+      description = COALESCE(?, description),
+      period_type = COALESCE(?, period_type),
+      date_from = COALESCE(?, date_from),
+      date_to = COALESCE(?, date_to),
+      updated_at = ?
+     WHERE id = ?`,
+    updates.description ?? null,
+    updates.periodType ?? null,
+    updates.dateFrom ?? null,
+    updates.dateTo ?? null,
+    now,
+    id
+  );
+}
+
+export async function deleteLocalPeriod(id: number): Promise<void> {
+  const database = await getDb();
+  await database.runAsync(
+    'UPDATE receipts SET local_id = NULL, updated_at = ? WHERE local_id = ?',
+    new Date().toISOString(),
+    id
+  );
+  await database.runAsync('DELETE FROM local_periods WHERE id = ?', id);
 }
 
 // ─── Customers ────────────────────────────────────────────────────────────────

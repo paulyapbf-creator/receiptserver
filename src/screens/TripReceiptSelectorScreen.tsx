@@ -64,7 +64,7 @@ export default function TripReceiptSelectorScreen() {
   );
 
   const toggle = (id: number, isOtherTrip: boolean) => {
-    if (isOtherTrip) return; // Can't select receipts from another trip
+    if (isOtherTrip) return; // Can't select receipts from another trip/local
     setSelected(prev => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -85,47 +85,54 @@ export default function TripReceiptSelectorScreen() {
     }
   };
 
-  const totalSelected = receipts
-    .filter(r => selected.has(r.id))
-    .reduce((s, r) => s + r.amount, 0);
+  const selectedReceipts = receipts.filter(r => selected.has(r.id));
+  const totalSelected = selectedReceipts.reduce((s, r) => s + r.amount, 0);
+  const selectedCurrency = selectedReceipts.length > 0 && selectedReceipts.every(r => r.currency === selectedReceipts[0].currency)
+    ? selectedReceipts[0].currency
+    : undefined;
 
   const renderItem = ({ item }: { item: Receipt }) => {
     const isInThisTrip = item.tripId === tripId;
     const isInOtherTrip = item.tripId !== null && item.tripId !== tripId;
+    const isInLocal = item.localId !== null;
+    const isDisabled = isInOtherTrip || isInLocal;
     const isChecked = selected.has(item.id);
 
     return (
       <Surface
-        style={[styles.receiptRow, isInOtherTrip && styles.disabledRow]}
+        style={[styles.receiptRow, isDisabled && styles.disabledRow]}
         elevation={1}
-        onTouchEnd={() => toggle(item.id, isInOtherTrip)}
+        onTouchEnd={() => toggle(item.id, isDisabled)}
       >
         <View style={styles.checkboxCol}>
           <Checkbox
             status={isChecked ? 'checked' : 'unchecked'}
-            disabled={isInOtherTrip}
-            onPress={() => toggle(item.id, isInOtherTrip)}
+            disabled={isDisabled}
+            onPress={() => toggle(item.id, isDisabled)}
             color={theme.colors.primary}
           />
         </View>
         <View style={styles.receiptInfo}>
           <Text variant="bodySmall" style={styles.dateText}>{formatDate(item.date)}</Text>
-          <Text variant="bodyMedium" style={[styles.merchantText, isInOtherTrip && styles.disabledText]} numberOfLines={1}>
+          <Text variant="bodyMedium" style={[styles.merchantText, isDisabled && styles.disabledText]} numberOfLines={1}>
             {item.merchantName}
           </Text>
           {item.description ? (
-            <Text variant="bodySmall" style={[styles.descText, isInOtherTrip && styles.disabledText]} numberOfLines={1}>
+            <Text variant="bodySmall" style={[styles.descText, isDisabled && styles.disabledText]} numberOfLines={1}>
               {item.description}
             </Text>
           ) : null}
           {isInOtherTrip && (
             <Text variant="bodySmall" style={styles.otherTripLabel}>Already in another trip</Text>
           )}
-          {isInThisTrip && !isInOtherTrip && (
+          {isInLocal && (
+            <Text variant="bodySmall" style={styles.otherTripLabel}>Already in a local period</Text>
+          )}
+          {isInThisTrip && !isDisabled && (
             <Text variant="bodySmall" style={styles.thisTrip}>In this trip</Text>
           )}
         </View>
-        <Text variant="bodyMedium" style={[styles.amountText, isInOtherTrip && styles.disabledText]}>
+        <Text variant="bodyMedium" style={[styles.amountText, isDisabled && styles.disabledText]}>
           {formatCurrency(item.amount, item.currency)}
         </Text>
       </Surface>
@@ -158,7 +165,7 @@ export default function TripReceiptSelectorScreen() {
             {selected.size} selected
           </Text>
           <Text variant="bodySmall" style={styles.summaryAmount}>
-            Total: {formatCurrency(totalSelected)}
+            Total: {selectedCurrency ? formatCurrency(totalSelected, selectedCurrency) : `Mixed ${totalSelected.toFixed(2)}`}
           </Text>
         </Surface>
       )}

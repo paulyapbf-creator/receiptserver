@@ -15,6 +15,8 @@ import ReceiptFormScreen from './src/screens/ReceiptFormScreen';
 import TripScreen from './src/screens/TripScreen';
 import TripFormScreen from './src/screens/TripFormScreen';
 import TripReceiptSelectorScreen from './src/screens/TripReceiptSelectorScreen';
+import LocalScreen from './src/screens/LocalScreen';
+import LocalFormScreen from './src/screens/LocalFormScreen';
 
 import type { RootStackParamList, MainTabParamList } from './src/types';
 
@@ -43,6 +45,7 @@ function getTabIcon(routeName: string): keyof typeof MaterialCommunityIcons.glyp
   switch (routeName) {
     case 'Home': return 'receipt';
     case 'Trips': return 'briefcase';
+    case 'Local': return 'calendar-month';
     case 'Scan': return 'camera';
     case 'Import': return 'file-import';
     case 'Settings': return 'cog';
@@ -69,6 +72,7 @@ function MainTabs() {
     >
       <Tab.Screen name="Home" component={HomeScreen} options={{ title: 'Receipts' }} />
       <Tab.Screen name="Trips" component={TripScreen} options={{ title: 'Trips' }} />
+      <Tab.Screen name="Local" component={LocalScreen} options={{ title: 'Local' }} />
       <Tab.Screen name="Scan" component={ScanScreen} options={{ title: 'Scan' }} />
       <Tab.Screen name="Import" component={ImportScreen} options={{ title: 'Import' }} />
       <Tab.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings' }} />
@@ -98,6 +102,11 @@ export default function App() {
               name="TripReceiptSelector"
               component={TripReceiptSelectorScreen}
               options={{ animation: 'slide_from_right' }}
+            />
+            <Stack.Screen
+              name="LocalForm"
+              component={LocalFormScreen}
+              options={{ animation: 'slide_from_bottom' }}
             />
           </Stack.Navigator>
         </NavigationContainer>
