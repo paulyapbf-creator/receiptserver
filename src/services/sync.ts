@@ -62,9 +62,7 @@ export async function exportReceiptImages(
         encoding: FileSystem.EncodingType.Base64,
       });
       const destUri = await saf.createFileAsync(dirUri, fileName, mimeType);
-      await FileSystem.writeAsStringAsync(destUri, base64, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
+      await saf.writeAsStringAsync(destUri, base64);
       exported++;
     } catch {
       skipped++;

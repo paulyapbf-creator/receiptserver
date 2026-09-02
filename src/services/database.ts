@@ -220,24 +220,78 @@ export async function deleteReceipt(id: number): Promise<void> {
 }
 
 export async function getAllReceiptsAsJson(): Promise<string> {
-  const receipts = await getAllReceipts();
-  return JSON.stringify({ receipts, exportedAt: new Date().toISOString() }, null, 2);
+  const [receipts, trips, localPeriods] = await Promise.all([
+    getAllReceipts(),
+    getAllTrips(),
+    getAllLocalPeriods(),
+  ]);
+  const tripMap = new Map(trips.map(t => [t.id, t]));
+  const localMap = new Map(localPeriods.map(l => [l.id, l]));
+
+  const enriched = receipts.map(r => {
+    if (r.tripId !== null && tripMap.has(r.tripId)) {
+      const trip = tripMap.get(r.tripId)!;
+      return { ...r, status: 'trip', assignment: { id: trip.id, description: trip.description, dateFrom: trip.dateFrom, dateTo: trip.dateTo } };
+    }
+    if (r.localId !== null && localMap.has(r.localId)) {
+      const local = localMap.get(r.localId)!;
+      return { ...r, status: 'local', assignment: { id: local.id, description: local.description, periodType: local.periodType, dateFrom: local.dateFrom, dateTo: local.dateTo } };
+    }
+    return { ...r, status: 'unassigned', assignment: null };
+  });
+
+  return JSON.stringify({ receipts: enriched, exportedAt: new Date().toISOString() }, null, 2);
 }
 
 export async function getAllReceiptsAsCsv(): Promise<string> {
-  const receipts = await getAllReceipts();
-  const header = 'ID,Date,Merchant Name,Category,Currency,Amount,Created At\n';
-  const rows = receipts.map(r =>
-    [
+  const [receipts, trips, localPeriods] = await Promise.all([
+    getAllReceipts(),
+    getAllTrips(),
+    getAllLocalPeriods(),
+  ]);
+  const tripMap = new Map(trips.map(t => [t.id, t]));
+  const localMap = new Map(localPeriods.map(l => [l.id, l]));
+
+  const header = 'ID,Date,Merchant Name,Category,Currency,Amount,Status,Assignment,Period From,Period To,Created At\n';
+  const rows = receipts.map(r => {
+    let status: string;
+    let assignment: string;
+    let periodFrom: string;
+    let periodTo: string;
+
+    if (r.tripId !== null && tripMap.has(r.tripId)) {
+      const trip = tripMap.get(r.tripId)!;
+      status = 'trip';
+      assignment = trip.description;
+      periodFrom = trip.dateFrom;
+      periodTo = trip.dateTo;
+    } else if (r.localId !== null && localMap.has(r.localId)) {
+      const local = localMap.get(r.localId)!;
+      status = 'local';
+      assignment = local.description;
+      periodFrom = local.dateFrom;
+      periodTo = local.dateTo;
+    } else {
+      status = 'unassigned';
+      assignment = '';
+      periodFrom = '';
+      periodTo = '';
+    }
+
+    return [
       r.id,
       r.date,
       `"${r.merchantName.replace(/"/g, '""')}"`,
       `"${r.description.replace(/"/g, '""')}"`,
       r.currency || 'MYR',
       r.amount.toFixed(2),
+      status,
+      `"${assignment.replace(/"/g, '""')}"`,
+      periodFrom,
+      periodTo,
       r.createdAt,
-    ].join(',')
-  );
+    ].join(',');
+  });
   return header + rows.join('\n');
 }
 
