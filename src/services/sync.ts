@@ -49,18 +49,16 @@ export async function exportReceiptImages(
     const { imageUri, merchantName, date } = receipts[i];
     onProgress(i + 1, receipts.length);
     try {
-      const info = await FileSystem.getInfoAsync(imageUri);
-      if (!info.exists) { skipped++; continue; }
-
-      const rawExt = imageUri.split('.').pop()?.toLowerCase() ?? 'jpg';
+      // Attempt to read directly — works for both file:// and content:// URIs.
+      // Skipping getInfoAsync as it may return exists:false for content:// URIs.
+      const base64 = await FileSystem.readAsStringAsync(imageUri, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      const rawExt = imageUri.split('?')[0].split('.').pop()?.toLowerCase() ?? 'jpg';
       const ext = ['jpg', 'jpeg', 'png'].includes(rawExt) ? rawExt : 'jpg';
       const mimeType = ext === 'png' ? 'image/png' : 'image/jpeg';
       const safeName = merchantName.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 24);
       const fileName = `receipt_${String(i + 1).padStart(3, '0')}_${safeName}_${date}.${ext}`;
-
-      const base64 = await FileSystem.readAsStringAsync(imageUri, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
       const destUri = await saf.createFileAsync(dirUri, fileName, mimeType);
       await saf.writeAsStringAsync(destUri, base64);
       exported++;
