@@ -42,6 +42,12 @@
           "cameraPermission": "Allow ScanReceipt to access your camera to scan receipts."
         }
       ],
+      [
+        "react-native-document-scanner-plugin",
+        {
+          "cameraPermission": "Allow ScanReceipt to access your camera to scan receipts."
+        }
+      ],
       "expo-sqlite"
     ],
     "extra": {

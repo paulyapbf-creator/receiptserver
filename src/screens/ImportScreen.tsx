@@ -148,7 +148,7 @@ export default function ImportScreen() {
         results.push({ savedUri, ocrText, parsed, originalName: file.name });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : '';
-        if (msg === 'NO_API_KEY' || msg === 'NO_GOOGLE_API_KEY' || msg === 'NO_CLAUDE_API_KEY' || msg === 'NO_GEMINI_API_KEY') {
+        if (msg === 'NO_API_KEY' || msg === 'NO_GOOGLE_API_KEY' || msg === 'NO_CLAUDE_API_KEY' || msg === 'NO_GEMINI_API_KEY' || msg === 'NO_OCRSPACE_API_KEY') {
           noApiKey = true;
           for (let j = i; j < pickedFiles.length; j++) {
             try {
@@ -173,7 +173,7 @@ export default function ImportScreen() {
     if (pdfWithoutKey && results.length === 0) {
       Alert.alert(
         'API Key Required for PDF',
-        'PDF extraction requires a Gemini API key (free at aistudio.google.com) or a Claude API key. Add one in Settings, or use image files (JPG, PNG) with Google Vision.'
+        'PDF extraction requires a Gemini, OCR.space, or Claude API key. Add one in Settings, or use image files (JPG, PNG) with Google Vision or OCR.space.'
       );
       return;
     }
@@ -181,7 +181,7 @@ export default function ImportScreen() {
     if (results.length === 0) {
       const detail = lastApiError
         ? `\n\nError: ${lastApiError}`
-        : '\n\nMake sure your API key in Settings is correct (Gemini keys start with "AIza").';
+        : '\n\nCheck that your API key in Settings is correct and valid.';
       Alert.alert('Processing Failed', `Could not extract data from any file.${detail}`);
       return;
     }

@@ -25,13 +25,14 @@ import {
 import { getSettings, saveSettings } from '../services/ocr';
 import { exportReceiptsToFile, syncReceiptsToHost, exportReceiptImages, deleteLocalReceiptImages } from '../services/sync';
 import { checkForUpdates, downloadAndInstallUpdate, getCurrentVersion } from '../services/updater';
-import { getReceiptCount } from '../services/database';
+import { getReceiptCount, getAllReceipts, updateReceipt } from '../services/database';
+import { uploadToImgbb } from '../services/imgbb';
 import type { AppSettings, OcrProvider, UpdateCheckResult } from '../types';
 
 export default function SettingsScreen() {
   const theme = useTheme();
 
-  const [settings, setSettings] = useState<AppSettings>({ hostUrl: '', googleVisionApiKey: '', claudeApiKey: '', geminiApiKey: '', selectedOcrProvider: 'google' });
+  const [settings, setSettings] = useState<AppSettings>({ hostUrl: '', googleVisionApiKey: '', claudeApiKey: '', geminiApiKey: '', ocrSpaceApiKey: '', selectedOcrProvider: 'google', imgbbApiKey: '' });
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [receiptCount, setReceiptCount] = useState(0);
@@ -52,10 +53,15 @@ export default function SettingsScreen() {
   const [exportingImages, setExportingImages] = useState(false);
   const [imageExportProgress, setImageExportProgress] = useState<{ current: number; total: number } | null>(null);
 
+  // ImgBB backup state
+  const [uploadingImgbb, setUploadingImgbb] = useState(false);
+  const [imgbbProgress, setImgbbProgress] = useState<{ current: number; total: number } | null>(null);
+
   // API key visibility
   const [showGoogleKey, setShowGoogleKey] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [showOcrSpaceKey, setShowOcrSpaceKey] = useState(false);
 
   useEffect(() => {
     loadSettings();
@@ -148,6 +154,44 @@ export default function SettingsScreen() {
     } finally {
       setExportingImages(false);
       setImageExportProgress(null);
+    }
+  };
+
+  const handleUploadToImgbb = async () => {
+    if (!settings.imgbbApiKey) {
+      Alert.alert('Not Configured', 'Please enter your ImgBB API key in the Image Backup section first.');
+      return;
+    }
+    setUploadingImgbb(true);
+    setImgbbProgress(null);
+    try {
+      const all = await getAllReceipts();
+      const pending = all.filter(r => r.imageUri && !r.cloudinaryUrl);
+      if (pending.length === 0) {
+        Alert.alert('Nothing to Upload', 'All receipt images are already backed up.');
+        return;
+      }
+      let done = 0;
+      let failed = 0;
+      setImgbbProgress({ current: 0, total: pending.length });
+      for (const r of pending) {
+        try {
+          const url = await uploadToImgbb(r.imageUri);
+          await updateReceipt(r.id, { cloudinaryUrl: url });
+        } catch {
+          failed++;
+        }
+        done++;
+        setImgbbProgress({ current: done, total: pending.length });
+      }
+      const succeeded = pending.length - failed;
+      Alert.alert('Upload Complete', `${succeeded} image${succeeded !== 1 ? 's' : ''} uploaded to ImgBB${failed > 0 ? `, ${failed} failed` : ''}.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Upload failed';
+      Alert.alert('Upload Error', msg);
+    } finally {
+      setUploadingImgbb(false);
+      setImgbbProgress(null);
     }
   };
 
@@ -248,7 +292,29 @@ export default function SettingsScreen() {
               placeholder="AIza... (from aistudio.google.com)"
             />
             <HelperText type="info" style={{ marginTop: -4 }}>
-              Free tier (1 500 req/day). Used for image &amp; PDF scanning, and PDF import.
+              Free tier (1 500 req/day). Used for image &amp; PDF scanning, and PDF import.{'\n'}
+              To get a key: aistudio.google.com → "Get API key" → "Create API key". The key starts with "AIza".
+            </HelperText>
+
+            {/* OCR.space API */}
+            <TextInput
+              label="OCR.space API Key"
+              value={settings.ocrSpaceApiKey}
+              onChangeText={v => { setSettings(s => ({ ...s, ocrSpaceApiKey: v })); setDirty(true); }}
+              mode="outlined"
+              secureTextEntry={!showOcrSpaceKey}
+              style={[styles.input, { marginTop: 8 }]}
+              right={
+                <TextInput.Icon
+                  icon={showOcrSpaceKey ? 'eye-off' : 'eye'}
+                  onPress={() => setShowOcrSpaceKey(v => !v)}
+                />
+              }
+              placeholder="helloworld or from ocr.space/ocrapi"
+            />
+            <HelperText type="info" style={{ marginTop: -4 }}>
+              Free tier (25 000 calls/month). Supports images &amp; PDF.{'\n'}
+              Get a free key at ocr.space/ocrapi (use "helloworld" for testing).
             </HelperText>
 
             {/* Provider selector */}
@@ -256,15 +322,18 @@ export default function SettingsScreen() {
               Select OCR provider to use:
             </Text>
             <View style={styles.providerRow}>
-              {(['google', 'gemini', 'claude'] as OcrProvider[]).map(provider => {
+              {(['google', 'gemini', 'ocrspace', 'claude'] as OcrProvider[]).map(provider => {
                 const selected = settings.selectedOcrProvider === provider;
                 const hasKey = provider === 'google'
                   ? !!settings.googleVisionApiKey
                   : provider === 'gemini'
                   ? !!settings.geminiApiKey
+                  : provider === 'ocrspace'
+                  ? !!settings.ocrSpaceApiKey
                   : !!settings.claudeApiKey;
                 const label = provider === 'google' ? 'Google Vision'
                   : provider === 'gemini' ? 'Gemini (Free)'
+                  : provider === 'ocrspace' ? 'OCR.space'
                   : 'Claude';
                 return (
                   <Chip
@@ -281,7 +350,7 @@ export default function SettingsScreen() {
               })}
             </View>
 
-            {!settings.googleVisionApiKey && !settings.claudeApiKey && !settings.geminiApiKey && (
+            {!settings.googleVisionApiKey && !settings.claudeApiKey && !settings.geminiApiKey && !settings.ocrSpaceApiKey && (
               <HelperText type="info">
                 Without an API key, you can still add receipts manually.
               </HelperText>
@@ -296,6 +365,11 @@ export default function SettingsScreen() {
                 Gemini is selected but no API key is entered.
               </HelperText>
             )}
+            {settings.selectedOcrProvider === 'ocrspace' && !settings.ocrSpaceApiKey && (
+              <HelperText type="error">
+                OCR.space is selected but no API key is entered.
+              </HelperText>
+            )}
             {settings.selectedOcrProvider === 'claude' && !settings.claudeApiKey && (
               <HelperText type="error">
                 Claude is selected but no API key is entered.
@@ -304,7 +378,31 @@ export default function SettingsScreen() {
           </View>
         </Surface>
 
-        {/* ─── Host Configuration ─────────────────────────────────────────── */}
+        {/* ─── Image Backup (ImgBB) ───────────────────────────────────────── */}
+        <Surface style={styles.section} elevation={1}>
+          <List.Subheader style={styles.subheader}>Image Backup (ImgBB)</List.Subheader>
+          <Divider />
+          <View style={styles.sectionContent}>
+            <Text variant="bodySmall" style={styles.hint}>
+              Automatically upload receipt images to ImgBB (free, no expiry).{'\n'}
+              Sign up at imgbb.com → Account → API to get your key.
+            </Text>
+            <TextInput
+              label="ImgBB API Key"
+              value={settings.imgbbApiKey}
+              onChangeText={v => { setSettings(s => ({ ...s, imgbbApiKey: v.trim() })); setDirty(true); }}
+              mode="outlined"
+              style={styles.input}
+              placeholder="your-imgbb-api-key"
+              autoCapitalize="none"
+              secureTextEntry
+            />
+            <HelperText type="info" style={{ marginTop: -4 }}>
+              Images upload automatically after each scan or import when configured.
+            </HelperText>
+          </View>
+        </Surface>
+
         <Surface style={styles.section} elevation={1}>
           <List.Subheader style={styles.subheader}>Host Configuration</List.Subheader>
           <Divider />
@@ -392,6 +490,24 @@ export default function SettingsScreen() {
             {exportingImages && imageExportProgress && (
               <ProgressBar
                 progress={imageExportProgress.current / imageExportProgress.total}
+                style={{ marginTop: 8 }}
+              />
+            )}
+            <Button
+              mode="outlined"
+              onPress={handleUploadToImgbb}
+              loading={uploadingImgbb}
+              disabled={exporting || exportingImages || uploadingImgbb || receiptCount === 0}
+              icon="cloud-upload"
+              style={[styles.fullButton, { marginTop: 8 }]}
+            >
+              {uploadingImgbb && imgbbProgress
+                ? `Uploading ${imgbbProgress.current} / ${imgbbProgress.total}…`
+                : 'Backup Images to ImgBB'}
+            </Button>
+            {uploadingImgbb && imgbbProgress && (
+              <ProgressBar
+                progress={imgbbProgress.current / imgbbProgress.total}
                 style={{ marginTop: 8 }}
               />
             )}

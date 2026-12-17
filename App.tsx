@@ -17,6 +17,7 @@ import TripFormScreen from './src/screens/TripFormScreen';
 import TripReceiptSelectorScreen from './src/screens/TripReceiptSelectorScreen';
 import LocalScreen from './src/screens/LocalScreen';
 import LocalFormScreen from './src/screens/LocalFormScreen';
+import LocalReceiptSelectorScreen from './src/screens/LocalReceiptSelectorScreen';
 
 import type { RootStackParamList, MainTabParamList } from './src/types';
 
@@ -107,6 +108,11 @@ export default function App() {
               name="LocalForm"
               component={LocalFormScreen}
               options={{ animation: 'slide_from_bottom' }}
+            />
+            <Stack.Screen
+              name="LocalReceiptSelector"
+              component={LocalReceiptSelectorScreen}
+              options={{ animation: 'slide_from_right' }}
             />
           </Stack.Navigator>
         </NavigationContainer>

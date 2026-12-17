@@ -49,6 +49,8 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
       'ALTER TABLE receipts ADD COLUMN customer_name TEXT NOT NULL DEFAULT ""',
       'ALTER TABLE receipts ADD COLUMN currency TEXT NOT NULL DEFAULT "MYR"',
       'ALTER TABLE receipts ADD COLUMN local_id INTEGER REFERENCES local_periods(id)',
+      'ALTER TABLE receipts ADD COLUMN cloudinary_url TEXT NOT NULL DEFAULT ""',
+      'ALTER TABLE receipts ADD COLUMN ocr_hash TEXT NOT NULL DEFAULT ""',
     ];
     for (const sql of migrations) {
       try { await db.execAsync(sql); } catch { /* already exists */ }
@@ -66,6 +68,8 @@ function rowToReceipt(row: Record<string, unknown>): Receipt {
     amount: row.amount as number,
     currency: (row.currency as string) || 'MYR',
     imageUri: row.image_uri as string,
+    cloudinaryUrl: (row.cloudinary_url as string) || '',
+    ocrHash: (row.ocr_hash as string) || '',
     rawOcrText: row.raw_ocr_text as string,
     createdAt: row.created_at as string,
     updatedAt: row.updated_at as string,
@@ -131,20 +135,47 @@ export async function getReceiptById(id: number): Promise<Receipt | null> {
   return row ? rowToReceipt(row) : null;
 }
 
+export async function findByOcrHash(hash: string): Promise<Receipt | null> {
+  if (!hash) return null;
+  const database = await getDb();
+  const row = await database.getFirstAsync<Record<string, unknown>>(
+    'SELECT * FROM receipts WHERE ocr_hash = ? LIMIT 1',
+    hash
+  );
+  return row ? rowToReceipt(row) : null;
+}
+
+export async function findByDateMerchantAmount(
+  date: string,
+  merchantName: string,
+  amount: number
+): Promise<Receipt | null> {
+  const database = await getDb();
+  const row = await database.getFirstAsync<Record<string, unknown>>(
+    'SELECT * FROM receipts WHERE date = ? AND merchant_name = ? AND amount = ? LIMIT 1',
+    date,
+    merchantName,
+    amount
+  );
+  return row ? rowToReceipt(row) : null;
+}
+
 export async function insertReceipt(receipt: Omit<Receipt, 'id'>): Promise<number> {
   const database = await getDb();
   const now = new Date().toISOString();
   const result = await database.runAsync(
     `INSERT INTO receipts
-       (date, merchant_name, description, amount, currency, image_uri, raw_ocr_text,
+       (date, merchant_name, description, amount, currency, image_uri, cloudinary_url, ocr_hash, raw_ocr_text,
         customer_id, customer_name, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     receipt.date,
     receipt.merchantName,
     receipt.description,
     receipt.amount,
     receipt.currency || 'MYR',
     receipt.imageUri || '',
+    receipt.cloudinaryUrl || '',
+    receipt.ocrHash || '',
     receipt.rawOcrText || '',
     receipt.customerId ?? null,
     receipt.customerName || '',
@@ -165,6 +196,8 @@ export async function updateReceipt(id: number, updates: Partial<Omit<Receipt, '
       amount = COALESCE(?, amount),
       currency = COALESCE(?, currency),
       image_uri = COALESCE(?, image_uri),
+      cloudinary_url = COALESCE(?, cloudinary_url),
+      ocr_hash = COALESCE(?, ocr_hash),
       raw_ocr_text = COALESCE(?, raw_ocr_text),
       customer_id = ?,
       customer_name = COALESCE(?, customer_name),
@@ -176,6 +209,8 @@ export async function updateReceipt(id: number, updates: Partial<Omit<Receipt, '
     updates.amount ?? null,
     updates.currency ?? null,
     updates.imageUri ?? null,
+    updates.cloudinaryUrl ?? null,
+    updates.ocrHash ?? null,
     updates.rawOcrText ?? null,
     updates.customerId !== undefined ? updates.customerId : null,
     updates.customerName ?? null,
@@ -219,7 +254,7 @@ export async function deleteReceipt(id: number): Promise<void> {
   await database.runAsync('DELETE FROM receipts WHERE id = ?', id);
 }
 
-export async function getAllReceiptsAsJson(): Promise<string> {
+export async function getAllReceiptsAsJson(forSync = false): Promise<string> {
   const [receipts, trips, localPeriods] = await Promise.all([
     getAllReceipts(),
     getAllTrips(),
@@ -229,15 +264,17 @@ export async function getAllReceiptsAsJson(): Promise<string> {
   const localMap = new Map(localPeriods.map(l => [l.id, l]));
 
   const enriched = receipts.map(r => {
+    // For sync: replace local imageUri with cloudinaryUrl so server gets a usable URL
+    const base = forSync ? { ...r, imageUri: r.cloudinaryUrl || '' } : r;
     if (r.tripId !== null && tripMap.has(r.tripId)) {
       const trip = tripMap.get(r.tripId)!;
-      return { ...r, status: 'trip', assignment: { id: trip.id, description: trip.description, dateFrom: trip.dateFrom, dateTo: trip.dateTo } };
+      return { ...base, status: 'trip', assignment: { id: trip.id, description: trip.description, dateFrom: trip.dateFrom, dateTo: trip.dateTo } };
     }
     if (r.localId !== null && localMap.has(r.localId)) {
       const local = localMap.get(r.localId)!;
-      return { ...r, status: 'local', assignment: { id: local.id, description: local.description, periodType: local.periodType, dateFrom: local.dateFrom, dateTo: local.dateTo } };
+      return { ...base, status: 'local', assignment: { id: local.id, description: local.description, periodType: local.periodType, dateFrom: local.dateFrom, dateTo: local.dateTo } };
     }
-    return { ...r, status: 'unassigned', assignment: null };
+    return { ...base, status: 'unassigned', assignment: null };
   });
 
   return JSON.stringify({ receipts: enriched, exportedAt: new Date().toISOString() }, null, 2);
@@ -252,8 +289,9 @@ export async function getAllReceiptsAsCsv(): Promise<string> {
   const tripMap = new Map(trips.map(t => [t.id, t]));
   const localMap = new Map(localPeriods.map(l => [l.id, l]));
 
-  const header = 'ID,Date,Merchant Name,Category,Currency,Amount,Status,Assignment,Period From,Period To,Created At\n';
-  const rows = receipts.map(r => {
+  const statusOrder: Record<string, number> = { trip: 0, local: 1, unassigned: 2 };
+
+  const enriched = receipts.map(r => {
     let status: string;
     let assignment: string;
     let periodFrom: string;
@@ -278,20 +316,31 @@ export async function getAllReceiptsAsCsv(): Promise<string> {
       periodTo = '';
     }
 
-    return [
-      r.id,
-      r.date,
-      `"${r.merchantName.replace(/"/g, '""')}"`,
-      `"${r.description.replace(/"/g, '""')}"`,
-      r.currency || 'MYR',
-      r.amount.toFixed(2),
-      status,
-      `"${assignment.replace(/"/g, '""')}"`,
-      periodFrom,
-      periodTo,
-      r.createdAt,
-    ].join(',');
+    return { r, status, assignment, periodFrom, periodTo };
   });
+
+  enriched.sort((a, b) => {
+    const statusDiff = statusOrder[a.status] - statusOrder[b.status];
+    if (statusDiff !== 0) return statusDiff;
+    const assignDiff = a.assignment.localeCompare(b.assignment);
+    if (assignDiff !== 0) return assignDiff;
+    return a.r.date.localeCompare(b.r.date);
+  });
+
+  const header = 'ID,Date,Merchant Name,Category,Currency,Amount,Status,Assignment,Period From,Period To,Created At\n';
+  const rows = enriched.map(({ r, status, assignment, periodFrom, periodTo }) => [
+    r.id,
+    r.date,
+    `"${r.merchantName.replace(/"/g, '""')}"`,
+    `"${r.description.replace(/"/g, '""')}"`,
+    r.currency || 'MYR',
+    r.amount.toFixed(2),
+    status,
+    `"${assignment.replace(/"/g, '""')}"`,
+    periodFrom,
+    periodTo,
+    r.createdAt,
+  ].join(','));
   return header + rows.join('\n');
 }
 

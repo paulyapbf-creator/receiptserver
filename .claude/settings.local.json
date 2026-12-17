@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find C:/Users/User/.gradle/caches -path *kotlin*jvm*1.9.24*)",
+      "Bash(find C:/Users/User/.gradle/caches -path *kotlin*gradle*1.9* -name *.jar)",
+      "Bash(find C:/Users/User/.gradle/caches/modules-2/metadata-2.107 -name *.dscr)",
+      "Bash(find C:/Users/User/.gradle/caches/modules-2/metadata-2.107 -name *.dscr -newer C:/Users/User/.gradle/caches/modules-2/gc.properties)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(./gradlew assembleRelease)",
+      "Bash(./gradlew assembleRelease --debug)"
+    ]
+  }
+}

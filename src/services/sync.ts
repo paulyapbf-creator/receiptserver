@@ -60,7 +60,7 @@ export async function exportReceiptImages(
       const safeName = merchantName.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 24);
       const fileName = `receipt_${String(i + 1).padStart(3, '0')}_${safeName}_${date}.${ext}`;
       const destUri = await saf.createFileAsync(dirUri, fileName, mimeType);
-      await saf.writeAsStringAsync(destUri, base64);
+      await saf.writeAsStringAsync(destUri, base64, { encoding: FileSystem.EncodingType.Base64 });
       exported++;
     } catch {
       skipped++;
@@ -93,7 +93,7 @@ export async function syncReceiptsToHost(): Promise<{ success: boolean; message:
   }
 
   const url = settings.hostUrl.replace(/\/$/, '') + '/api/receipts/sync';
-  const jsonData = await getAllReceiptsAsJson();
+  const jsonData = await getAllReceiptsAsJson(true);
 
   let response: Response;
   try {

@@ -16,7 +16,6 @@ import {
   useTheme,
   Divider,
   SegmentedButtons,
-  Checkbox,
 } from 'react-native-paper';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -25,9 +24,7 @@ import {
   insertLocalPeriod,
   updateLocalPeriod,
   deleteLocalPeriod,
-  getReceiptsByDateRange,
   getReceiptsByLocalPeriod,
-  setLocalReceipts,
 } from '../services/database';
 import {
   todayIso,
@@ -61,12 +58,7 @@ export default function LocalFormScreen() {
   const [dateTo, setDateTo] = useState(isoToDisplay(todayIso()));
   const [adhocDesc, setAdhocDesc] = useState('');
 
-  // All receipts in the date range (including those in trips — shown as blocked)
-  const [rangeReceipts, setRangeReceipts] = useState<Receipt[]>([]);
-  // Receipts explicitly assigned to this local period (may be outside current range when editing)
-  const [assignedReceipts, setAssignedReceipts] = useState<Receipt[]>([]);
-  // Which receipt IDs the user has checked
-  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [periodReceipts, setPeriodReceipts] = useState<Receipt[]>([]);
 
   // Load existing period when editing
   useEffect(() => {
@@ -86,12 +78,17 @@ export default function LocalFormScreen() {
         setDateTo(isoToDisplay(period.dateTo));
         setAdhocDesc(period.description);
       }
-      // Load already-assigned receipts
-      const already = await getReceiptsByLocalPeriod(localId);
-      setAssignedReceipts(already);
-      setSelected(new Set(already.map(r => r.id)));
     })();
   }, [localId]);
+
+  // Reload receipts when returning from selector
+  useFocusEffect(
+    useCallback(() => {
+      if (isEditing && localId) {
+        getReceiptsByLocalPeriod(localId).then(setPeriodReceipts);
+      }
+    }, [isEditing, localId])
+  );
 
   // Compute the date range from current inputs
   const range = useMemo(() => {
@@ -114,59 +111,6 @@ export default function LocalFormScreen() {
     const label = adhocDesc.trim() || `${formatDate(from)} – ${formatDate(to)}`;
     return { dateFrom: from, dateTo: to, label };
   }, [periodType, monthYear, monthNum, weekDate, dateFrom, dateTo, adhocDesc]);
-
-  // Fetch receipts in date range when range changes
-  useEffect(() => {
-    if (!range) { setRangeReceipts([]); return; }
-    getReceiptsByDateRange(range.dateFrom, range.dateTo)
-      .then(receipts => {
-        setRangeReceipts(receipts);
-        // Auto-select free receipts in range (not in trip, not in another local)
-        // Don't override existing selection when editing
-        if (!isEditing) {
-          const autoSelected = receipts
-            .filter(r => r.tripId === null && r.localId === null)
-            .map(r => r.id);
-          setSelected(new Set(autoSelected));
-        }
-      })
-      .catch(() => setRangeReceipts([]));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range]);
-
-  // Refresh on focus (e.g. after adding a receipt elsewhere)
-  useFocusEffect(
-    useCallback(() => {
-      if (!range) return;
-      getReceiptsByDateRange(range.dateFrom, range.dateTo).then(receipts => {
-        setRangeReceipts(receipts);
-        if (localId) {
-          getReceiptsByLocalPeriod(localId).then(already => {
-            setAssignedReceipts(already);
-          });
-        }
-      });
-    }, [range, localId])
-  );
-
-  // Merge range receipts + already-assigned receipts (de-dup by id)
-  const displayReceipts = useMemo(() => {
-    const map = new Map<number, Receipt>();
-    for (const r of rangeReceipts) map.set(r.id, r);
-    for (const r of assignedReceipts) map.set(r.id, r);
-    return Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
-  }, [rangeReceipts, assignedReceipts]);
-
-  const toggle = (receipt: Receipt) => {
-    if (receipt.tripId !== null) return; // blocked — in a trip
-    if (receipt.localId !== null && receipt.localId !== localId) return; // blocked — in another local
-    setSelected(prev => {
-      const next = new Set(prev);
-      if (next.has(receipt.id)) next.delete(receipt.id);
-      else next.add(receipt.id);
-      return next;
-    });
-  };
 
   const validate = (): string | null => {
     if (periodType === 'month') {
@@ -210,8 +154,7 @@ export default function LocalFormScreen() {
           dateTo: range.dateTo,
         });
       }
-      await setLocalReceipts(savedId, Array.from(selected));
-      navigation.goBack();
+      navigation.navigate('LocalReceiptSelector', { localId: savedId });
     } catch {
       Alert.alert('Error', 'Failed to save period. Please try again.');
     } finally {
@@ -221,7 +164,7 @@ export default function LocalFormScreen() {
 
   const handleDelete = () => {
     if (!localId) return;
-    Alert.alert('Delete Period', 'Delete this local period?', [
+    Alert.alert('Delete Period', 'Delete this local period? Receipts will be unassigned but not deleted.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -234,9 +177,8 @@ export default function LocalFormScreen() {
     ]);
   };
 
-  const selectedReceipts = displayReceipts.filter(r => selected.has(r.id));
   const currencyTotals: Record<string, number> = {};
-  for (const r of selectedReceipts) {
+  for (const r of periodReceipts) {
     currencyTotals[r.currency] = (currencyTotals[r.currency] ?? 0) + r.amount;
   }
 
@@ -363,96 +305,60 @@ export default function LocalFormScreen() {
           disabled={saving || !range}
           style={[styles.saveButton, { backgroundColor: theme.colors.primary }]}
           contentStyle={styles.buttonContent}
-          icon="check"
+          icon="arrow-right"
         >
-          {isEditing ? 'Update Period' : 'Save Period'}
+          {isEditing ? 'Update & Manage Receipts' : 'Confirm & Add Receipts'}
         </Button>
 
-        {/* Receipt selector */}
-        <Surface style={styles.receiptsCard} elevation={1}>
-          <View style={styles.receiptHeader}>
-            <Text variant="titleSmall" style={styles.sectionTitle}>
-              Receipts ({selected.size} selected)
-            </Text>
-            {selected.size > 0 && (
-              <View style={styles.amountCol}>
-                {Object.entries(currencyTotals).map(([currency, amount]) => (
-                  <Text key={currency} variant="titleSmall" style={styles.totalAmount}>
-                    {formatCurrency(amount, currency)}
-                  </Text>
-                ))}
-              </View>
-            )}
-          </View>
-          <Text variant="bodySmall" style={styles.hintText}>
-            Tap to include/exclude. Receipts in a trip cannot be added.
-          </Text>
+        {/* Read-only receipt list (editing only) */}
+        {isEditing && (
+          <Surface style={styles.receiptsCard} elevation={1}>
+            <View style={styles.receiptHeader}>
+              <Text variant="titleSmall" style={styles.sectionTitle}>
+                Receipts ({periodReceipts.length})
+              </Text>
+              {periodReceipts.length > 0 && (
+                <View style={styles.amountCol}>
+                  {Object.entries(currencyTotals).map(([currency, amount]) => (
+                    <Text key={currency} variant="titleSmall" style={styles.totalAmount}>
+                      {formatCurrency(amount, currency)}
+                    </Text>
+                  ))}
+                </View>
+              )}
+            </View>
 
-          {displayReceipts.length === 0 ? (
-            <Text variant="bodySmall" style={styles.emptyText}>
-              {range
-                ? 'No receipts found in this date range.'
-                : 'Set a valid date range above.'}
-            </Text>
-          ) : (
-            displayReceipts.map((receipt, index) => {
-              const isInTrip = receipt.tripId !== null;
-              const isInOtherLocal = receipt.localId !== null && receipt.localId !== localId;
-              const isDisabled = isInTrip || isInOtherLocal;
-              const isChecked = selected.has(receipt.id);
-
-              return (
+            {periodReceipts.length === 0 ? (
+              <Text variant="bodySmall" style={styles.emptyText}>
+                No receipts added yet. Tap "Update & Manage Receipts" to add some.
+              </Text>
+            ) : (
+              periodReceipts.map((receipt, index) => (
                 <View key={receipt.id}>
                   {index > 0 && <Divider style={styles.divider} />}
-                  <View
-                    style={[styles.receiptRow, isDisabled && styles.disabledRow]}
-                    onTouchEnd={() => toggle(receipt)}
-                  >
-                    <Checkbox
-                      status={isChecked ? 'checked' : 'unchecked'}
-                      disabled={isDisabled}
-                      onPress={() => toggle(receipt)}
-                      color={theme.colors.primary}
-                    />
+                  <View style={styles.receiptRow}>
                     <View style={styles.receiptLeft}>
                       <Text variant="bodySmall" style={styles.receiptDate}>
                         {formatDate(receipt.date)}
                       </Text>
-                      <Text
-                        variant="bodyMedium"
-                        style={[styles.receiptMerchant, isDisabled && styles.disabledText]}
-                        numberOfLines={1}
-                      >
+                      <Text variant="bodyMedium" style={styles.receiptMerchant} numberOfLines={1}>
                         {receipt.merchantName}
                       </Text>
                       {receipt.description ? (
-                        <Text
-                          variant="bodySmall"
-                          style={[styles.receiptDesc, isDisabled && styles.disabledText]}
-                          numberOfLines={1}
-                        >
+                        <Text variant="bodySmall" style={styles.receiptDesc} numberOfLines={1}>
                           {receipt.description}
                         </Text>
                       ) : null}
-                      {isInTrip && (
-                        <Text variant="bodySmall" style={styles.blockedLabel}>In a trip</Text>
-                      )}
-                      {isInOtherLocal && (
-                        <Text variant="bodySmall" style={styles.blockedLabel}>In another local period</Text>
-                      )}
                     </View>
-                    <Text
-                      variant="bodyMedium"
-                      style={[styles.receiptAmount, isDisabled && styles.disabledText]}
-                    >
+                    <Text variant="bodyMedium" style={styles.receiptAmount}>
                       {formatCurrency(receipt.amount, receipt.currency)}
                     </Text>
                   </View>
                 </View>
-              );
-            })
-          )}
-        </Surface>
+              ))
+            )}
+          </Surface>
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -482,29 +388,26 @@ const styles = StyleSheet.create({
   previewDates: { color: '#388E3C', marginTop: 2 },
   saveButton: { borderRadius: 8 },
   buttonContent: { height: 48 },
+
   receiptsCard: { borderRadius: 8, padding: 16, backgroundColor: 'white' },
   receiptHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 12,
   },
   amountCol: { alignItems: 'flex-end' },
   totalAmount: { color: '#1B5E20', fontWeight: 'bold' },
-  hintText: { color: '#999', fontStyle: 'italic', marginBottom: 12 },
   emptyText: { color: '#999', fontStyle: 'italic' },
-  divider: { marginVertical: 4 },
+  divider: { marginVertical: 8 },
   receiptRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 6,
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
   },
-  disabledRow: { opacity: 0.5 },
-  receiptLeft: { flex: 1, marginRight: 8 },
+  receiptLeft: { flex: 1, marginRight: 12 },
   receiptDate: { color: '#888', fontSize: 11 },
   receiptMerchant: { fontWeight: '600', color: '#1A1A1A' },
   receiptDesc: { color: '#666', fontSize: 12 },
-  disabledText: { color: '#AAA' },
-  blockedLabel: { color: '#E57373', fontSize: 11, marginTop: 2 },
   receiptAmount: { color: '#1B5E20', fontWeight: 'bold', minWidth: 70, textAlign: 'right' },
 });

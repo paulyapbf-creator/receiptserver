@@ -114,13 +114,14 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
   '€': 'EUR',
   '£': 'GBP',
   vnd: 'VND', '₫': 'VND',
+  mmk: 'MMK',
 };
 
 // Matches any currency prefix (e.g. "RM", "USD", "$")
-const CURRENCY_RE = /(?:rm|myr|vnd|thb|sgd|jpy|idr|usd|\$|€|£|¥|₫|฿)/i;
+const CURRENCY_RE = /(?:rm|myr|vnd|thb|sgd|jpy|idr|usd|mmk|\$|€|£|¥|₫|฿)/i;
 
 // Matches currency prefix immediately followed by an amount
-const CURRENCY_AMOUNT_RE = /(?:rm|myr|vnd|thb|sgd|jpy|idr|usd|\$|€|£|¥|₫|฿)\s*([\d,]+\.?\d{0,2})/i;
+const CURRENCY_AMOUNT_RE = /(?:rm|myr|vnd|thb|sgd|jpy|idr|usd|mmk|\$|€|£|¥|₫|฿)\s*([\d,]+\.?\d{0,2})/i;
 
 function toCurrencyCode(symbol: string): string {
   return CURRENCY_SYMBOLS[symbol.toLowerCase()] || symbol.toUpperCase();
@@ -206,10 +207,10 @@ function parseAmtDotThousand(s: string): number {
 }
 
 // Zero-decimal currencies where dots are thousand separators, not decimal points
-const DOT_THOUSAND_CURRENCIES = new Set(['VND', 'IDR', 'JPY', 'KRW']);
+const DOT_THOUSAND_CURRENCIES = new Set(['VND', 'IDR', 'JPY', 'KRW', 'MMK']);
 
 // Matches currency symbol AFTER the number: "850,000 VND" | "1,200,000₫" | "170.000₫"
-const CURRENCY_SUFFIX_RE = /([\d,.]+)\s*(?:rm|myr|vnd|thb|sgd|jpy|idr|usd|\$|€|£|¥|₫|฿)/i;
+const CURRENCY_SUFFIX_RE = /([\d,.]+)\s*(?:rm|myr|vnd|thb|sgd|jpy|idr|usd|mmk|\$|€|£|¥|₫|฿)/i;
 
 // Multiple dot-groups: definitely dot-thousand (e.g. 17.067.200)
 const MULTI_DOT_THOUSAND_RE = /\b(\d{1,3}(?:\.\d{3}){2,})\b/;
@@ -351,10 +352,6 @@ function extractAmount(lines: string[], currency?: string): number {
     if (a > 0) return a;
   }
 
-  // Tier 3: subtotal
-  const t3 = scanForTotal(lines, [/sub\s*total/i, /subtotal/i], currency);
-  if (t3 > 0) return t3;
-
   // Lines to skip in fallback scans: change, qty, distance, time-of-day, address noise
   const isNoiseLine = (l: string) =>
     /\b(change|kembalian|baki|qty|quantity)\b/i.test(l) ||
@@ -429,6 +426,9 @@ const SKIP_PATTERNS = [
   /^\s*$/,                                            // empty
 ];
 
+// Regex to detect a line that looks like a registered company name
+const COMPANY_SUFFIX_RE = /\b(sdn\.?\s*bhd\.?|s\/b|bhd\.?|pte\.?\s*ltd\.?|ltd\.?|co\.?\s*ltd\.?|inc\.?|corp\.?|llc|llp|plc|gmbh|enterprise|trading|holdings?|group|resources|solutions|services|industries|management|technology|technologies|international|berhad)\b/i;
+
 function isMeaningfulLine(line: string): boolean {
   const trimmed = line.trim();
   if (trimmed.length < 2) return false;
@@ -439,8 +439,28 @@ function isMeaningfulLine(line: string): boolean {
 }
 
 function extractMerchantName(lines: string[]): string {
+  const searchLines = lines.slice(0, Math.min(12, lines.length));
+
+  // Pass 1: look for a line containing a company suffix — highest confidence
+  for (let i = 0; i < searchLines.length; i++) {
+    const trimmed = searchLines[i].trim();
+    if (!isMeaningfulLine(trimmed)) continue;
+    if (COMPANY_SUFFIX_RE.test(trimmed)) {
+      // Try to prepend the previous meaningful line as the company's trade name
+      // e.g. "ABC Trading\nSdn Bhd" → "ABC Trading Sdn Bhd"
+      if (i > 0) {
+        const prev = searchLines[i - 1].trim();
+        if (isMeaningfulLine(prev) && !COMPANY_SUFFIX_RE.test(prev) && prev.length <= 60) {
+          return `${prev} ${trimmed}`.trim();
+        }
+      }
+      return trimmed;
+    }
+  }
+
+  // Pass 2: fall back to first 1–2 meaningful lines from the top
   const candidates: string[] = [];
-  for (const line of lines.slice(0, Math.min(8, lines.length))) {
+  for (const line of searchLines) {
     const trimmed = line.trim();
     if (isMeaningfulLine(trimmed)) {
       candidates.push(trimmed);
@@ -467,6 +487,7 @@ export const CURRENCIES = [
   { code: 'BND', symbol: 'B$',  name: 'Brunei Dollar' },
   { code: 'PHP', symbol: '₱',   name: 'Philippine Peso' },
   { code: 'KRW', symbol: '₩',   name: 'South Korean Won' },
+  { code: 'MMK', symbol: 'K',   name: 'Myanmar Kyat' },
 ] as const;
 
 export type CurrencyCode = typeof CURRENCIES[number]['code'];
@@ -539,6 +560,67 @@ export function categorizeReceipt(merchantName: string, ocrText: string): Receip
   return 'Other';
 }
 
+// ─── OCR Hash ─────────────────────────────────────────────────────────────────
+
+// Compute a stable fingerprint from OCR text to detect duplicate receipts
+export function computeOcrHash(rawOcrText: string): string {
+  if (!rawOcrText || rawOcrText.trim().length < 10) return '';
+  const normalized = rawOcrText.replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 600);
+  let h = 0;
+  for (let i = 0; i < normalized.length; i++) {
+    h = Math.imul(31, h) + normalized.charCodeAt(i) | 0;
+  }
+  return Math.abs(h).toString(36);
+}
+
+// ─── Invoice / Receipt Number Extractor ──────────────────────────────────────
+
+// Words that look like a captured value but are actually labels — skip them
+const INVOICE_LABEL_WORDS = /^(number|no|ref|receipt|invoice|order|reference)$/i;
+
+// Extracts the invoice or receipt number from OCR text.
+// Handles both "Invoice number JQRYSTCH-0010" (same line) and label-then-value on next line.
+function extractInvoiceNumber(ocrText: string): string {
+  // Same-line patterns: optional "number/no/#/:" between label and value
+  const sameLinePatterns = [
+    /(?:invoice|inv)[\s]+(?:number|no\.?|#)?[\s#:\-\.]*([A-Z0-9][\w\-]{3,})/i,
+    /(?:receipt|rcpt)[\s]+(?:number|no\.?|#)?[\s#:\-\.]*([A-Z0-9][\w\-]{3,})/i,
+    /(?:order|ref(?:erence)?)[\s]+(?:number|no\.?|#)?[\s#:\-\.]*([A-Z0-9][\w\-]{3,})/i,
+    /(?:no\.|#)\s*([A-Z0-9][\w\-]{4,})/i,
+  ];
+
+  for (const re of sameLinePatterns) {
+    const m = ocrText.match(re);
+    if (m && !INVOICE_LABEL_WORDS.test(m[1])) return m[1].trim();
+  }
+
+  // Multi-line: label alone on one line, value on the next line
+  const lines = ocrText.split('\n').map(l => l.trim()).filter(Boolean);
+  for (let i = 0; i < lines.length - 1; i++) {
+    if (/^(?:invoice|receipt|inv|rcpt|order|ref(?:erence)?)[\s]*(?:number|no\.?|#)?$/i.test(lines[i])) {
+      const next = lines[i + 1];
+      if (/^[A-Z0-9][\w\-]{3,}$/i.test(next) && !INVOICE_LABEL_WORDS.test(next)) {
+        return next;
+      }
+    }
+  }
+
+  return '';
+}
+
+// ─── Brand Name Overrides ─────────────────────────────────────────────────────
+
+// Brands whose merchant name should be "BrandName [InvoiceNumber]"
+const BRAND_OVERRIDES: { pattern: RegExp; brand: string }[] = [
+  { pattern: /\banthropicr?\b/i, brand: 'Anthropic' },
+  { pattern: /\railway\.app\b|\brailway\b/i, brand: 'Railway' },
+];
+
+// Brands with a fixed merchant name (no invoice suffix)
+const BRAND_FIXED: { pattern: RegExp; name: string }[] = [
+  { pattern: /\bgrab\b/i, name: 'Grab Receipt' },
+];
+
 // ─── Main Parser ─────────────────────────────────────────────────────────────
 
 export function parseReceiptText(ocrText: string): ParsedReceiptData {
@@ -547,11 +629,31 @@ export function parseReceiptText(ocrText: string): ParsedReceiptData {
     .map(l => l.trim())
     .filter(l => l.length > 0);
 
-  const date         = extractDate(lines);
-  const merchantName = extractMerchantName(lines);
-  const currency     = extractCurrency(lines, TOTAL_KEYWORDS);
-  const amount       = extractAmount(lines, currency);
-  const description  = categorizeReceipt(merchantName, ocrText);
+  const date     = extractDate(lines);
+  let merchantName = extractMerchantName(lines);
+  const currency = extractCurrency(lines, TOTAL_KEYWORDS);
+  const amount   = extractAmount(lines, currency);
+
+  // Apply brand overrides — check full OCR text for known brand keywords
+  let overrideApplied = false;
+  for (const override of BRAND_OVERRIDES) {
+    if (override.pattern.test(ocrText)) {
+      const invoiceNum = extractInvoiceNumber(ocrText);
+      merchantName = invoiceNum ? `${override.brand} ${invoiceNum}` : override.brand;
+      overrideApplied = true;
+      break;
+    }
+  }
+  if (!overrideApplied) {
+    for (const fixed of BRAND_FIXED) {
+      if (fixed.pattern.test(ocrText)) {
+        merchantName = fixed.name;
+        break;
+      }
+    }
+  }
+
+  const description = categorizeReceipt(merchantName, ocrText);
 
   return { date, merchantName, description, amount, currency };
 }

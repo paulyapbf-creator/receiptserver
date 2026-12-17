@@ -6,6 +6,8 @@ export interface Receipt {
   amount: number;
   currency: string;       // ISO currency code e.g. "MYR", "USD"
   imageUri: string;
+  cloudinaryUrl: string;  // remote image URL after ImgBB upload
+  ocrHash: string;        // fingerprint of rawOcrText for duplicate detection
   rawOcrText: string;
   createdAt: string;
   updatedAt: string;
@@ -60,6 +62,7 @@ export interface AppSettings {
   geminiApiKey: string;
   ocrSpaceApiKey: string;
   selectedOcrProvider: OcrProvider;
+  imgbbApiKey: string;
 }
 
 export interface UpdateCheckResult {
@@ -89,6 +92,7 @@ export type RootStackParamList = {
   TripForm: { tripId?: number };
   TripReceiptSelector: { tripId: number };
   LocalForm: { localId?: number };
+  LocalReceiptSelector: { localId: number };
 };
 
 export type MainTabParamList = {

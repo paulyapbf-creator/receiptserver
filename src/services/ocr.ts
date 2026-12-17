@@ -6,18 +6,42 @@ import type { ParsedReceiptData } from '../types';
 
 const SETTINGS_KEY = 'app_settings';
 
+// Currencies where dots are thousand separators (no decimal places)
+const DOT_THOUSAND_CURRENCIES = new Set(['VND', 'IDR', 'JPY', 'KRW', 'MMK']);
+
+// Parse an amount string returned by the AI, handling dot-thousand formats (e.g. "170.000" for VND)
+function parseAiAmount(raw: string | number, currency?: string): number {
+  const s = String(raw).trim();
+  // Multi-dot thousands: 17.067.200 → 17067200 (unambiguous regardless of currency)
+  if (/^\d{1,3}(?:\.\d{3}){2,}$/.test(s)) {
+    return parseFloat(s.replace(/\./g, '')) || 0;
+  }
+  // Single dot-group: 170.000 → 170000 only for dot-thousand currencies
+  if (currency && DOT_THOUSAND_CURRENCIES.has(currency) && /^\d{1,3}\.\d{3}$/.test(s)) {
+    return parseFloat(s.replace(/\./g, '')) || 0;
+  }
+  // Standard: strip commas then parse
+  return parseFloat(s.replace(/,/g, '')) || 0;
+}
+
 export async function getSettings() {
   const raw = await AsyncStorage.getItem(SETTINGS_KEY);
   if (raw) {
     const parsed = JSON.parse(raw);
-    // Backfill geminiApiKey for existing installs
+    // Backfill keys for existing installs
     if (!('geminiApiKey' in parsed)) parsed.geminiApiKey = '';
+    if (!('ocrSpaceApiKey' in parsed)) parsed.ocrSpaceApiKey = '';
+    if (!('imgbbApiKey' in parsed)) parsed.imgbbApiKey = '';
+    if (!parsed.imgbbApiKey) parsed.imgbbApiKey = 'ee929c9f30f2b7b21600fcb5df1f6b94';
+    if (!parsed.googleVisionApiKey) parsed.googleVisionApiKey = 'AIzaSyAyn0jvAaZjp2TjiZ61_FwP2wzeLBH0utU';
+    if (!parsed.claudeApiKey) parsed.claudeApiKey = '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';
+    if (!parsed.geminiApiKey) parsed.geminiApiKey = 'AIzaSyAyn0jvAaZjp2TjiZ61_FwP2wzeLBH0utU';
     return parsed;
   }
-  return { hostUrl: 'https://receiptserver-production.up.railway.app', googleVisionApiKey: '', claudeApiKey: '', geminiApiKey: '', selectedOcrProvider: 'google' };
+  return { hostUrl: 'https://receiptserver-production.up.railway.app', googleVisionApiKey: 'AIzaSyAyn0jvAaZjp2TjiZ61_FwP2wzeLBH0utU', claudeApiKey: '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', geminiApiKey: 'AIzaSyAyn0jvAaZjp2TjiZ61_FwP2wzeLBH0utU', ocrSpaceApiKey: '', selectedOcrProvider: 'google', imgbbApiKey: 'ee929c9f30f2b7b21600fcb5df1f6b94' };
 }
 
-export async function saveSettings(settings: { hostUrl: string; googleVisionApiKey: string; claudeApiKey: string; geminiApiKey: string; selectedOcrProvider: string }) {
+export async function saveSettings(settings: { hostUrl: string; googleVisionApiKey: string; claudeApiKey: string; geminiApiKey: string; ocrSpaceApiKey: string; selectedOcrProvider: string; imgbbApiKey: string }) {
   await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 }
 
@@ -84,11 +108,19 @@ Return ONLY a valid JSON object — no explanation, no markdown, just the JSON:
 
 Rules:
 - date: Find the field labelled "Date", "Tarikh", "Transaction Date", "Invoice Date", "Purchase Date", or similar. Use the value next to or below that label in YYYY-MM-DD format. Do NOT use expiry dates, membership dates, card expiry, or print dates. If no date label is found, use today's date.
-- merchantName: the store, restaurant, or company name — usually the largest text at the top of the receipt.
+- merchantName: the legal company or business name that issued the receipt. Rules:
+  1. Look for the registered business name — it often contains suffixes like: Sdn Bhd, S/B, Bhd, Pte Ltd, Pte. Ltd., Ltd, Co, Inc, Corp, Enterprise, Trading, Holdings, Group, SDN BHD, (M) SDN BHD, Resources, Solutions, Services, Industries, Management
+  2. It is usually the largest or most prominent text near the top, and may span 1–2 lines (e.g. "ABC Trading\nSdn Bhd" → "ABC Trading Sdn Bhd")
+  3. If the receipt has a brand name AND a legal entity (e.g. "Grab\nMY Cab Sdn Bhd"), prefer the legal entity name
+  4. Do NOT use the outlet address, branch name, cashier name, or tagline as the merchant name
+  5. Brand overrides — always use these exact formats regardless of what else appears on the receipt:
+     - If "Anthropic" appears → merchantName = "Anthropic " + the invoice/receipt number (e.g. "Anthropic INV-12345"). If no number found, use "Anthropic"
+     - If "Railway" or "railway.app" appears → merchantName = "Railway " + the invoice/receipt number (e.g. "Railway INV-98765"). If no number found, use "Railway"
+     - If "Grab" appears as the service/platform → merchantName = "Grab Receipt"
 - category: classify the receipt into exactly one of these categories based on the merchant name and items:
     "Food & Beverages" — restaurants, cafes, food stalls, drinks
-    "Hotel & Accommodation" — hotels, motels, hostels, lodging, room charges
-    "Transport & Fuel" — taxi, grab, petrol, toll, parking, bus, train, flight
+    "Hotel & Accommodation" — hotels, motels, hostels, lodging, room charges, receipts with arrival/departure/reservation/check-in/check-out/folio/room rate fields
+    "Transport & Fuel" — taxi, grab, grab e-receipt, petrol, fuel, toll, parking, bus, train, flight, tire, tyre, battery, brake, wiper, engine oil, workshop, car service, mechanic, automotive, spare parts, car wash, windscreen
     "Groceries" — supermarkets, hypermarkets, convenience stores, grocery shops
     "Healthcare" — clinics, hospitals, pharmacies, dental, medical
     "Entertainment" — cinemas, events, concerts, games, sports, gym
@@ -96,8 +128,12 @@ Rules:
     "Utilities & Bills" — electricity, water, internet, phone bill, telco
     "Business & Services" — courier, printing, repair, bank, insurance, laundry
     "Other" — anything that does not fit the above
-- amount: find the FINAL total — the field labelled "Grand Total", "Total Amount", "Amount Due", "Amount Payable", "Total Bill", "Jumlah Bayar", "Amaun Bayar", or simply "TOTAL" at the bottom of the receipt. This is the final amount the customer paid, AFTER tax and discounts. Do NOT use: Subtotal, Sub-total, individual item prices, tax amount alone, or change given. Return as a plain decimal number (no currency symbol).
-- currency: the currency code (MYR, USD, SGD, THB, IDR, JPY). Look for symbol next to total (RM=MYR, $=USD, ¥=JPY, ฿=THB, ₫=VND). Default MYR.
+- amount: find the FINAL total the customer paid. Priority order:
+  1. "Total Paid", "You Paid", "Charged To" — used in Grab, ride-hailing, and e-receipts
+  2. "Grand Total", "Total Amount", "Amount Due", "Amount Payable", "Total Bill", "Jumlah Bayar", "Amaun Bayar", "TOTAL"
+  3. For hotel receipts: "Room Rate", "Room Charge", "Room Total"
+  Use the value IMMEDIATELY AFTER the matching label. Do NOT use: Subtotal, Sub-total, individual item prices, tax alone, promo discount, or change given. Return as a plain decimal number with no currency symbol and no thousand separators (e.g. 12.50 not 12,50 or RM12.50).
+- currency: the currency code (MYR, USD, SGD, THB, IDR, JPY, MMK). Look for symbol next to total (RM=MYR, $=USD, ¥=JPY, ฿=THB, ₫=VND, K=MMK). Default MYR.
 - rawText: transcribe all visible text from the receipt verbatim.`;
 
 // Call Claude API with receipt image — returns structured data directly
@@ -157,8 +193,8 @@ export async function callClaudeOcr(
         date:         extracted.date         || todayIso(),
         merchantName: extracted.merchantName || 'Unknown Merchant',
         description:  extracted.category     || categorizeReceipt(extracted.merchantName || '', rawText),
-        amount:       parseFloat(String(extracted.amount)) || 0,
         currency:     extracted.currency     || 'MYR',
+        amount:       parseAiAmount(extracted.amount, extracted.currency || 'MYR'),
       };
       return { ocrText: rawText, parsed };
     } catch {
@@ -189,6 +225,11 @@ export async function performOcrOnImage(imageUri: string): Promise<{
     return callGeminiOcr(base64, 'image/jpeg', settings.geminiApiKey);
   }
 
+  if (settings.selectedOcrProvider === 'ocrspace') {
+    if (!settings.ocrSpaceApiKey) throw new Error('NO_OCRSPACE_API_KEY');
+    return callOcrSpaceOcr(base64, 'image/jpeg', settings.ocrSpaceApiKey);
+  }
+
   if (!settings.claudeApiKey) throw new Error('NO_CLAUDE_API_KEY');
   return callClaudeOcr(base64, settings.claudeApiKey);
 }
@@ -203,7 +244,7 @@ export async function callGeminiOcr(
   apiKey: string
 ): Promise<{ ocrText: string; parsed: ParsedReceiptData }> {
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${apiKey}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -239,8 +280,8 @@ export async function callGeminiOcr(
         date:         extracted.date         || todayIso(),
         merchantName: extracted.merchantName || 'Unknown Merchant',
         description:  extracted.category     || categorizeReceipt(extracted.merchantName || '', rawText),
-        amount:       parseFloat(String(extracted.amount)) || 0,
         currency:     extracted.currency     || 'MYR',
+        amount:       parseAiAmount(extracted.amount, extracted.currency || 'MYR'),
       };
       return { ocrText: rawText, parsed };
     } catch { /* fall through */ }
@@ -248,6 +289,52 @@ export async function callGeminiOcr(
 
   const parsed = parseReceiptText(content);
   return { ocrText: content, parsed };
+}
+
+// ─── OCR.space OCR (free tier — supports images + PDF) ───────────────────────
+// API key from https://ocr.space/ocrapi  (free: 25 000 calls/month)
+
+export async function callOcrSpaceOcr(
+  base64Data: string,
+  mimeType: string,
+  apiKey: string
+): Promise<{ ocrText: string; parsed: ParsedReceiptData }> {
+  const dataUri = `data:${mimeType};base64,${base64Data}`;
+
+  const body = new FormData();
+  body.append('apikey', apiKey);
+  body.append('base64Image', dataUri);
+  body.append('language', 'eng');
+  body.append('isOverlayRequired', 'false');
+  body.append('detectOrientation', 'true');
+  body.append('scale', 'true');
+  body.append('OCREngine', '2');
+
+  const response = await fetch('https://api.ocr.space/parse/image', {
+    method: 'POST',
+    body,
+  });
+
+  if (!response.ok) {
+    const err = await response.text().catch(() => response.statusText);
+    throw new Error(`OCR.space API error ${response.status}: ${err}`);
+  }
+
+  const data = await response.json();
+  if (data.IsErroredOnOcr) {
+    const msg = data.ErrorMessage?.[0] ?? data.ErrorDetails ?? 'OCR failed';
+    throw new Error(`OCR.space error: ${msg}`);
+  }
+
+  const ocrText: string = (data.ParsedResults ?? [])
+    .map((r: { ParsedText: string }) => r.ParsedText)
+    .join('\n')
+    .trim();
+
+  if (!ocrText) throw new Error('NO_TEXT_DETECTED');
+
+  const parsed = parseReceiptText(ocrText);
+  return { ocrText, parsed };
 }
 
 // ─── PDF OCR pipeline ─────────────────────────────────────────────────────────
@@ -258,13 +345,18 @@ export async function performOcrOnPdf(pdfUri: string): Promise<{
   parsed: ParsedReceiptData;
 }> {
   const settings = await getSettings();
-  if (!settings.geminiApiKey && !settings.claudeApiKey) {
+  if (!settings.geminiApiKey && !settings.claudeApiKey && !settings.ocrSpaceApiKey) {
     throw new Error('PDF_NO_API_KEY');
   }
 
   const base64 = await FileSystem.readAsStringAsync(pdfUri, {
     encoding: FileSystem.EncodingType.Base64,
   });
+
+  // If user selected OCR.space, use it for PDF too
+  if (settings.selectedOcrProvider === 'ocrspace' && settings.ocrSpaceApiKey) {
+    return callOcrSpaceOcr(base64, 'application/pdf', settings.ocrSpaceApiKey);
+  }
 
   // Prefer Gemini — free tier, natively supports PDF
   if (settings.geminiApiKey) {
@@ -312,8 +404,8 @@ export async function performOcrOnPdf(pdfUri: string): Promise<{
         date:         extracted.date         || todayIso(),
         merchantName: extracted.merchantName || 'Unknown Merchant',
         description:  extracted.category     || categorizeReceipt(extracted.merchantName || '', rawText),
-        amount:       parseFloat(String(extracted.amount)) || 0,
         currency:     extracted.currency     || 'MYR',
+        amount:       parseAiAmount(extracted.amount, extracted.currency || 'MYR'),
       };
       return { ocrText: rawText, parsed };
     } catch { /* fall through */ }

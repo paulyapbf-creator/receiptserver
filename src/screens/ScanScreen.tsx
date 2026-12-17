@@ -4,11 +4,9 @@ import {
   StyleSheet,
   TouchableOpacity,
   Alert,
-  Dimensions,
   Image,
   ScrollView,
 } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as FileSystem from 'expo-file-system';
 import {
   Text,
@@ -19,12 +17,13 @@ import {
 } from 'react-native-paper';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import DocumentScanner from 'react-native-document-scanner-plugin';
 import { performOcrOnImage } from '../services/ocr';
 import type { RootStackParamList, ParsedReceiptData } from '../types';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const THUMB_SIZE = 64;
 
 interface CapturedPhoto {
   uri: string;
@@ -39,13 +38,11 @@ interface OcrResult {
 export default function ScanScreen() {
   const theme = useTheme();
   const navigation = useNavigation<Nav>();
-  const [permission, requestPermission] = useCameraPermissions();
-  const cameraRef = useRef<CameraView>(null);
 
   const [capturedPhotos, setCapturedPhotos] = useState<CapturedPhoto[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingProgress, setProcessingProgress] = useState({ current: 0, total: 0 });
-  const [flash, setFlash] = useState<'off' | 'on' | 'auto'>('auto');
+  const [scanning, setScanning] = useState(false);
 
   // Queue of OCR results waiting to be reviewed one by one
   const pendingQueueRef = useRef<OcrResult[]>([]);
@@ -66,18 +63,19 @@ export default function ScanScreen() {
     }, [navigation])
   );
 
-  const handleCapture = useCallback(async () => {
-    if (!cameraRef.current) return;
+  const handleScan = useCallback(async () => {
+    setScanning(true);
     try {
-      const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.9,
-        skipProcessing: false,
+      const { scannedImages, status } = await DocumentScanner.scanDocument({
+        croppedImageQuality: 100,
       });
-      if (photo) {
-        setCapturedPhotos(prev => [...prev, { uri: photo.uri }]);
-      }
-    } catch {
-      Alert.alert('Error', 'Failed to take picture. Please try again.');
+      if (status === 'cancel' || !scannedImages || scannedImages.length === 0) return;
+      setCapturedPhotos(prev => [...prev, ...scannedImages.map(uri => ({ uri }))]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Scan failed';
+      Alert.alert('Scan Error', msg);
+    } finally {
+      setScanning(false);
     }
   }, []);
 
@@ -86,7 +84,7 @@ export default function ScanScreen() {
   };
 
   const handleClearAll = () => {
-    Alert.alert('Clear All', 'Remove all captured photos?', [
+    Alert.alert('Clear All', 'Remove all scanned photos?', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Clear', style: 'destructive', onPress: () => setCapturedPhotos([]) },
     ]);
@@ -110,6 +108,7 @@ export default function ScanScreen() {
 
     const results: OcrResult[] = [];
     let noApiKey = false;
+    let lastApiError = '';
 
     for (let i = 0; i < capturedPhotos.length; i++) {
       setProcessingProgress({ current: i + 1, total: capturedPhotos.length });
@@ -118,15 +117,16 @@ export default function ScanScreen() {
         const { ocrText, parsed } = await performOcrOnImage(savedUri);
         results.push({ savedUri, ocrText, parsed });
       } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'OCR failed';
         if (
           err instanceof Error &&
           (err.message === 'NO_API_KEY' ||
             err.message === 'NO_GOOGLE_API_KEY' ||
             err.message === 'NO_CLAUDE_API_KEY' ||
-            err.message === 'NO_GEMINI_API_KEY')
+            err.message === 'NO_GEMINI_API_KEY' ||
+            err.message === 'NO_OCRSPACE_API_KEY')
         ) {
           noApiKey = true;
-          // Save remaining photos as manual-entry results
           for (let j = i; j < capturedPhotos.length; j++) {
             try {
               const savedUri = await savePhoto(capturedPhotos[j].uri, j);
@@ -137,8 +137,7 @@ export default function ScanScreen() {
           }
           break;
         } else {
-          // OCR failed for this photo — skip it but continue
-          const msg = err instanceof Error ? err.message : 'OCR failed';
+          if (!lastApiError) lastApiError = msg;
           console.warn(`Receipt ${i + 1} OCR failed: ${msg}`);
         }
       }
@@ -148,7 +147,8 @@ export default function ScanScreen() {
     setCapturedPhotos([]);
 
     if (results.length === 0) {
-      Alert.alert('Error', 'Failed to process any receipts.');
+      const detail = lastApiError ? `\n\nError: ${lastApiError}` : '\n\nCheck your API key in Settings.';
+      Alert.alert('Processing Failed', `Could not process any receipts.${detail}`);
       return;
     }
 
@@ -159,7 +159,6 @@ export default function ScanScreen() {
       );
     }
 
-    // Navigate to first result; queue the rest for sequential review
     const [first, ...rest] = results;
     pendingQueueRef.current = rest;
     navigation.navigate('ReceiptForm', {
@@ -175,35 +174,6 @@ export default function ScanScreen() {
     navigation.navigate('ReceiptForm', {});
   };
 
-  // ─── Permissions ────────────────────────────────────────────────────────────
-
-  if (!permission) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" />
-      </View>
-    );
-  }
-
-  if (!permission.granted) {
-    return (
-      <View style={styles.center}>
-        <Text variant="headlineSmall" style={styles.permTitle}>
-          Camera Permission Required
-        </Text>
-        <Text variant="bodyMedium" style={styles.permText}>
-          ScanReceipt needs camera access to scan receipts.
-        </Text>
-        <Button mode="contained" onPress={requestPermission} style={styles.permButton}>
-          Grant Permission
-        </Button>
-        <Button mode="outlined" onPress={handleManualEntry} style={styles.manualButton}>
-          Manual Entry Instead
-        </Button>
-      </View>
-    );
-  }
-
   // ─── Processing overlay ──────────────────────────────────────────────────────
 
   if (isProcessing) {
@@ -217,52 +187,21 @@ export default function ScanScreen() {
     );
   }
 
-  // ─── Camera View ─────────────────────────────────────────────────────────────
+  // ─── Main Screen ─────────────────────────────────────────────────────────────
 
   return (
     <View style={styles.container}>
       <Appbar.Header style={styles.appbar}>
         <Appbar.Content
-          title={capturedPhotos.length > 0 ? `${capturedPhotos.length} receipt${capturedPhotos.length > 1 ? 's' : ''} captured` : 'Scan Receipts'}
+          title={capturedPhotos.length > 0
+            ? `${capturedPhotos.length} receipt${capturedPhotos.length > 1 ? 's' : ''} scanned`
+            : 'Scan Receipts'}
           titleStyle={styles.appbarTitle}
-        />
-        <Appbar.Action
-          icon={flash === 'on' ? 'flash' : flash === 'off' ? 'flash-off' : 'flash-auto'}
-          onPress={() => setFlash(f => f === 'auto' ? 'on' : f === 'on' ? 'off' : 'auto')}
-          color="white"
         />
         <Appbar.Action icon="pencil" onPress={handleManualEntry} color="white" />
       </Appbar.Header>
 
-      <CameraView
-        ref={cameraRef}
-        style={styles.camera}
-        facing="back"
-        flash={flash}
-      >
-        <View style={styles.overlay}>
-          <View style={styles.frameTop} />
-          <View style={styles.frameRow}>
-            <View style={styles.frameSide} />
-            <View style={styles.frameWindow}>
-              <View style={[styles.corner, styles.cornerTL]} />
-              <View style={[styles.corner, styles.cornerTR]} />
-              <View style={[styles.corner, styles.cornerBL]} />
-              <View style={[styles.corner, styles.cornerBR]} />
-            </View>
-            <View style={styles.frameSide} />
-          </View>
-          <View style={styles.frameBottom}>
-            <Text style={styles.hint}>
-              {capturedPhotos.length === 0
-                ? 'Position receipt within the frame'
-                : 'Take more or press Scan All to process'}
-            </Text>
-          </View>
-        </View>
-      </CameraView>
-
-      {/* Thumbnail strip — shown when photos are captured */}
+      {/* Scanned thumbnails */}
       {capturedPhotos.length > 0 && (
         <View style={styles.thumbnailStrip}>
           <ScrollView
@@ -289,101 +228,81 @@ export default function ScanScreen() {
         </View>
       )}
 
-      {/* Capture bar */}
-      <View style={styles.captureBar}>
-        {capturedPhotos.length > 0 ? (
-          <View style={styles.captureBarRow}>
-            <Button
-              mode="outlined"
-              onPress={handleClearAll}
-              style={styles.clearButton}
-              textColor="white"
-              icon="delete-outline"
-              compact
-            >
-              Clear
-            </Button>
-            <TouchableOpacity style={styles.captureButtonWrap} onPress={handleCapture} activeOpacity={0.7}>
-              <View style={styles.captureOuter}>
-                <View style={styles.captureInner} />
-              </View>
-            </TouchableOpacity>
-            <Button
-              mode="contained"
-              onPress={handleProcessAll}
-              style={[styles.scanAllButton, { backgroundColor: theme.colors.primary }]}
-              icon="text-recognition"
-              compact
-            >
-              Scan All
-            </Button>
+      {/* Main content area */}
+      <View style={styles.body}>
+        {capturedPhotos.length === 0 ? (
+          <View style={styles.emptyState}>
+            <Text variant="headlineSmall" style={styles.emptyTitle}>Ready to Scan</Text>
+            <Text variant="bodyMedium" style={styles.emptySubtitle}>
+              Tap below to open the document scanner.{'\n'}
+              It will auto-detect and straighten your receipt.
+            </Text>
           </View>
         ) : (
-          <TouchableOpacity style={styles.captureButtonWrap} onPress={handleCapture} activeOpacity={0.7}>
-            <View style={styles.captureOuter}>
-              <View style={styles.captureInner} />
-            </View>
-          </TouchableOpacity>
+          <View style={styles.emptyState}>
+            <Text variant="bodyMedium" style={styles.emptySubtitle}>
+              Scan more receipts or tap{'\n'}<Text style={{ fontWeight: 'bold', color: theme.colors.primary }}>Process All</Text> to extract data.
+            </Text>
+          </View>
+        )}
+      </View>
+
+      {/* Action bar */}
+      <View style={styles.actionBar}>
+        {capturedPhotos.length > 0 && (
+          <Button
+            mode="outlined"
+            onPress={handleClearAll}
+            style={styles.clearButton}
+            icon="delete-outline"
+            compact
+          >
+            Clear
+          </Button>
+        )}
+
+        <TouchableOpacity
+          style={[styles.scanButtonWrap, scanning && styles.scanButtonDisabled]}
+          onPress={handleScan}
+          activeOpacity={0.75}
+          disabled={scanning}
+        >
+          <View style={[styles.scanOuter, { borderColor: theme.colors.primary }]}>
+            {scanning
+              ? <ActivityIndicator size="small" color={theme.colors.primary} />
+              : <View style={[styles.scanInner, { backgroundColor: theme.colors.primary }]} />}
+          </View>
+          <Text style={[styles.scanLabel, { color: theme.colors.primary }]}>
+            {scanning ? 'Opening…' : capturedPhotos.length > 0 ? 'Add More' : 'Scan'}
+          </Text>
+        </TouchableOpacity>
+
+        {capturedPhotos.length > 0 && (
+          <Button
+            mode="contained"
+            onPress={handleProcessAll}
+            style={[styles.processButton, { backgroundColor: theme.colors.primary }]}
+            icon="text-recognition"
+            compact
+          >
+            Process All
+          </Button>
         )}
       </View>
     </View>
   );
 }
 
-const FRAME_W = SCREEN_WIDTH * 0.85;
-const FRAME_H = FRAME_W * 1.4;
-const THUMB_SIZE = 64;
-
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#000' },
+  container: { flex: 1, backgroundColor: '#fff' },
   appbar: { backgroundColor: '#1B5E20' },
   appbarTitle: { color: 'white', fontWeight: 'bold' },
-  center: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
-    backgroundColor: '#fff',
-  },
-  permTitle: { textAlign: 'center', marginBottom: 12 },
-  permText: { textAlign: 'center', color: '#666', marginBottom: 24 },
-  permButton: { width: '80%', backgroundColor: '#1B5E20' },
-  manualButton: { width: '80%', marginTop: 12 },
-  camera: { flex: 1 },
-  overlay: { flex: 1 },
-  frameTop: { flex: 1 },
-  frameRow: { flexDirection: 'row', height: FRAME_H },
-  frameSide: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },
-  frameWindow: {
-    width: FRAME_W,
-    height: FRAME_H,
-    borderColor: 'rgba(255,255,255,0.3)',
-    borderWidth: 1,
-    position: 'relative',
-  },
-  corner: {
-    position: 'absolute',
-    width: 24,
-    height: 24,
-    borderColor: '#4CAF50',
-    borderWidth: 3,
-  },
-  cornerTL: { top: 0, left: 0, borderRightWidth: 0, borderBottomWidth: 0 },
-  cornerTR: { top: 0, right: 0, borderLeftWidth: 0, borderBottomWidth: 0 },
-  cornerBL: { bottom: 0, left: 0, borderRightWidth: 0, borderTopWidth: 0 },
-  cornerBR: { bottom: 0, right: 0, borderLeftWidth: 0, borderTopWidth: 0 },
-  frameBottom: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-start',
-    alignItems: 'center',
-    paddingTop: 12,
-  },
-  hint: { color: 'rgba(255,255,255,0.7)', fontSize: 13 },
 
   // Thumbnail strip
   thumbnailStrip: {
-    backgroundColor: '#111',
+    backgroundColor: '#f5f5f5',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e0e0e0',
     paddingVertical: 8,
     height: THUMB_SIZE + 24,
   },
@@ -430,50 +349,54 @@ const styles = StyleSheet.create({
   },
   indexBadgeText: { color: 'white', fontSize: 10, fontWeight: 'bold' },
 
-  // Capture bar
-  captureBar: {
-    height: 100,
-    backgroundColor: '#000',
+  // Body
+  body: {
+    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    padding: 32,
   },
-  captureBarRow: {
+  emptyState: { alignItems: 'center', gap: 12 },
+  emptyTitle: { color: '#333', fontWeight: 'bold' },
+  emptySubtitle: { color: '#666', textAlign: 'center', lineHeight: 22 },
+
+  // Action bar
+  actionBar: {
+    height: 110,
+    backgroundColor: '#fff',
+    borderTopWidth: 1,
+    borderTopColor: '#e0e0e0',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    width: '100%',
+    justifyContent: 'center',
     paddingHorizontal: 20,
+    gap: 16,
   },
-  captureButtonWrap: { padding: 8 },
-  captureOuter: {
+  scanButtonWrap: { alignItems: 'center', gap: 4 },
+  scanButtonDisabled: { opacity: 0.5 },
+  scanOuter: {
     width: 72,
     height: 72,
     borderRadius: 36,
     borderWidth: 4,
-    borderColor: 'white',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  captureInner: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: 'white',
+  scanInner: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
   },
-  clearButton: {
-    borderColor: 'rgba(255,255,255,0.4)',
-    minWidth: 80,
-  },
-  scanAllButton: {
-    minWidth: 80,
-  },
+  scanLabel: { fontSize: 12, fontWeight: '600' },
+  clearButton: { minWidth: 80 },
+  processButton: { minWidth: 100 },
 
   // Processing overlay
   processingOverlay: {
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#000',
+    backgroundColor: '#fff',
     gap: 16,
   },
-  processingText: { color: '#fff', fontSize: 16, textAlign: 'center' },
+  processingText: { color: '#333', fontSize: 16, textAlign: 'center' },
 });

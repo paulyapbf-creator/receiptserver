@@ -9,7 +9,10 @@ import {
   Platform,
   TouchableOpacity,
   FlatList,
+  Modal,
 } from 'react-native';
+import ImageViewer from 'react-native-image-zoom-viewer';
+import * as Sharing from 'expo-sharing';
 import {
   Appbar,
   TextInput,
@@ -27,9 +30,9 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   insertReceipt, updateReceipt, getReceiptById, deleteReceipt,
-  searchCustomers, upsertCustomer,
+  searchCustomers, upsertCustomer, findByOcrHash, findByDateMerchantAmount,
 } from '../services/database';
-import { todayDisplay, isoToDisplay, displayToIso, formatAmountInput, RECEIPT_CATEGORIES, CURRENCIES } from '../utils/receiptParser';
+import { todayDisplay, isoToDisplay, displayToIso, formatAmountInput, RECEIPT_CATEGORIES, CURRENCIES, computeOcrHash } from '../utils/receiptParser';
 import type { Customer, RootStackParamList, ReceiptCategory, CurrencyCode } from '../types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ReceiptForm'>;
@@ -63,7 +66,12 @@ export default function ReceiptFormScreen() {
   const [amountText, setAmountText] = useState(
     preFilledData?.amount ? formatAmountInput(preFilledData.amount) : ''
   );
-  const [imageUri] = useState(preFilledData?.imageUri ?? '');
+  const [imageUri, setImageUri] = useState(preFilledData?.imageUri ?? '');
+  const [imageError, setImageError] = useState(false);
+  const [zoomVisible, setZoomVisible] = useState(false);
+
+  // Reset image error state when URI changes (e.g. loading a different receipt)
+  useEffect(() => { setImageError(false); }, [imageUri]);
   const [rawOcrText] = useState(preFilledData?.rawOcrText ?? '');
   const [currency, setCurrency] = useState<CurrencyCode>(
     (preFilledData?.currency as CurrencyCode) ?? 'MYR'
@@ -90,6 +98,7 @@ export default function ReceiptFormScreen() {
           setAmountText(formatAmountInput(r.amount));
           setCustomerText(r.customerName || '');
           setCustomerId(r.customerId);
+          setImageUri(r.imageUri || '');
         }
         setLoading(false);
       });
@@ -164,6 +173,32 @@ export default function ReceiptFormScreen() {
         resolvedCustomerName = customerText.trim();
       }
 
+      const ocrHash = computeOcrHash(rawOcrText || '');
+
+      // Duplicate check for new receipts: OCR hash first, then date+merchant+amount fallback
+      if (!isEditing) {
+        const isoDate = displayToIso(date.trim());
+        let existing = ocrHash ? await findByOcrHash(ocrHash) : null;
+        if (!existing) {
+          existing = await findByDateMerchantAmount(isoDate, merchantName.trim(), amount);
+        }
+        if (existing) {
+          setSaving(false);
+          const proceed = await new Promise<boolean>(resolve => {
+            Alert.alert(
+              'Duplicate Receipt',
+              `This receipt appears to already exist:\n"${existing!.merchantName}" on ${existing!.date}\n\nSave anyway?`,
+              [
+                { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+                { text: 'Save Anyway', onPress: () => resolve(true) },
+              ]
+            );
+          });
+          if (!proceed) return;
+          setSaving(true);
+        }
+      }
+
       const receiptData = {
         date: displayToIso(date.trim()),
         merchantName: merchantName.trim(),
@@ -171,6 +206,8 @@ export default function ReceiptFormScreen() {
         amount,
         currency,
         imageUri: imageUri || '',
+        cloudinaryUrl: '',
+        ocrHash,
         rawOcrText: rawOcrText || '',
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -240,10 +277,63 @@ export default function ReceiptFormScreen() {
         {/* Receipt image preview */}
         {imageUri ? (
           <Surface style={styles.imageContainer} elevation={2}>
-            <Image source={{ uri: imageUri }} style={styles.receiptImage} resizeMode="cover" />
-            <Text variant="bodySmall" style={styles.imageLabel}>Scanned Receipt</Text>
+            {imageUri.endsWith('.pdf') ? (
+              <TouchableOpacity
+                style={styles.pdfPlaceholder}
+                activeOpacity={0.7}
+                onPress={async () => {
+                  const available = await Sharing.isAvailableAsync();
+                  if (available) {
+                    await Sharing.shareAsync(imageUri, { mimeType: 'application/pdf' });
+                  } else {
+                    Alert.alert('Cannot open PDF', 'No PDF viewer found on this device.');
+                  }
+                }}
+              >
+                <Text style={styles.pdfIcon}>📄</Text>
+                <Text variant="bodySmall" style={styles.pdfPlaceholderText}>PDF document imported</Text>
+                <Text variant="bodySmall" style={styles.pdfTapHint}>Tap to open</Text>
+              </TouchableOpacity>
+            ) : imageError ? (
+              <View style={styles.imageFallback}>
+                <Text variant="bodySmall" style={styles.imageFallbackText}>
+                  Receipt image is no longer available on this device.
+                </Text>
+              </View>
+            ) : (
+              <TouchableOpacity
+                onPress={() => setZoomVisible(true)}
+                activeOpacity={0.85}
+                style={styles.imageTouchable}
+              >
+                <View style={styles.imageClip}>
+                  <Image
+                    source={{ uri: imageUri }}
+                    style={styles.receiptImage}
+                    resizeMode="cover"
+                    onError={() => setImageError(true)}
+                  />
+                </View>
+                <Text variant="bodySmall" style={styles.imageTapHint}>Tap to zoom</Text>
+              </TouchableOpacity>
+            )}
           </Surface>
         ) : null}
+
+        {/* Full-screen zoom viewer */}
+        <Modal visible={zoomVisible} transparent animationType="fade" onRequestClose={() => setZoomVisible(false)}>
+          <ImageViewer
+            imageUrls={[{ url: imageUri }]}
+            onSwipeDown={() => setZoomVisible(false)}
+            enableSwipeDown
+            backgroundColor="black"
+            renderHeader={() => (
+              <TouchableOpacity style={styles.zoomClose} onPress={() => setZoomVisible(false)}>
+                <Text style={styles.zoomCloseText}>✕</Text>
+              </TouchableOpacity>
+            )}
+          />
+        </Modal>
 
         <Surface style={styles.formCard} elevation={1}>
           <Text variant="titleSmall" style={styles.sectionTitle}>Receipt Details</Text>
@@ -450,10 +540,40 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     overflow: 'hidden',
     backgroundColor: '#eee',
-    alignItems: 'center',
   },
-  receiptImage: { width: '100%', height: 200 },
+  imageTouchable: { width: '100%' },
+  imageClip: { width: '100%', height: 220, overflow: 'hidden' },
+  receiptImage: { width: '100%', height: 800 },
+  imageFallback: {
+    padding: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  imageFallbackText: { color: '#888', textAlign: 'center', fontStyle: 'italic' },
+  pdfPlaceholder: {
+    padding: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  pdfIcon: { fontSize: 40 },
+  pdfPlaceholderText: { color: '#666', textAlign: 'center' },
+  pdfTapHint: { color: '#1B5E20', textAlign: 'center', marginTop: 4 },
   imageLabel: { padding: 8, color: '#666' },
+  imageTapHint: { textAlign: 'center', color: '#888', paddingVertical: 6, fontSize: 11 },
+  zoomClose: {
+    position: 'absolute',
+    top: 40,
+    right: 20,
+    zIndex: 10,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    borderRadius: 20,
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  zoomCloseText: { color: 'white', fontSize: 18, lineHeight: 22 },
 
   formCard: {
     borderRadius: 8,
