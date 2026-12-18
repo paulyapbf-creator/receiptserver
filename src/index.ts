@@ -11,8 +11,7 @@ import statsRouter from './routes/stats';
 import downloadsRouter from './routes/downloads';
 import prisma from './db';
 
-// Run startup migrations for schema changes added after initial deploy
-(async () => {
+async function runMigrations() {
   // Original columns
   try { await prisma.$executeRawUnsafe(`ALTER TABLE "Receipt" ADD COLUMN "currency" TEXT NOT NULL DEFAULT 'MYR'`); } catch { /* exists */ }
   try { await prisma.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "Receipt_sourceId_key" ON "Receipt"("sourceId")`); } catch { /* exists */ }
@@ -27,68 +26,74 @@ import prisma from './db';
   try { await prisma.$executeRawUnsafe(`ALTER TABLE "Receipt" ADD COLUMN "localId" INTEGER`); } catch { /* exists */ }
 
   // Trip table
-  try {
-    await prisma.$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS "Trip" (
-        "id"          INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-        "sourceId"    INTEGER NOT NULL UNIQUE DEFAULT 0,
-        "description" TEXT NOT NULL,
-        "dateFrom"    TEXT NOT NULL DEFAULT '',
-        "dateTo"      TEXT NOT NULL DEFAULT '',
-        "syncedAt"    TEXT NOT NULL DEFAULT ''
-      )
-    `);
-  } catch { /* exists */ }
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "Trip" (
+      "id"          INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+      "sourceId"    INTEGER NOT NULL UNIQUE DEFAULT 0,
+      "description" TEXT NOT NULL,
+      "dateFrom"    TEXT NOT NULL DEFAULT '',
+      "dateTo"      TEXT NOT NULL DEFAULT '',
+      "syncedAt"    TEXT NOT NULL DEFAULT ''
+    )
+  `);
 
   // LocalPeriod table
-  try {
-    await prisma.$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS "LocalPeriod" (
-        "id"          INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-        "sourceId"    INTEGER NOT NULL UNIQUE DEFAULT 0,
-        "description" TEXT NOT NULL,
-        "periodType"  TEXT NOT NULL DEFAULT 'monthly',
-        "dateFrom"    TEXT NOT NULL DEFAULT '',
-        "dateTo"      TEXT NOT NULL DEFAULT '',
-        "syncedAt"    TEXT NOT NULL DEFAULT ''
-      )
-    `);
-  } catch { /* exists */ }
-})();
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "LocalPeriod" (
+      "id"          INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+      "sourceId"    INTEGER NOT NULL UNIQUE DEFAULT 0,
+      "description" TEXT NOT NULL,
+      "periodType"  TEXT NOT NULL DEFAULT 'monthly',
+      "dateFrom"    TEXT NOT NULL DEFAULT '',
+      "dateTo"      TEXT NOT NULL DEFAULT '',
+      "syncedAt"    TEXT NOT NULL DEFAULT ''
+    )
+  `);
+}
 
-const app = express();
-const PORT = Number(process.env.PORT) || 3001;
+async function main() {
+  await runMigrations();
+  console.log('Migrations complete.');
 
-app.use(cors());
-app.use(express.json({ limit: '50mb' }));
+  const app = express();
+  const PORT = Number(process.env.PORT) || 3001;
 
-// ─── API Routes ───────────────────────────────────────────────────────────────
-app.use('/api/receipts',      receiptsRouter);
-app.use('/api/trips',         tripsRouter);
-app.use('/api/local-periods', localPeriodsRouter);
-app.use('/api/version',       versionRouter);
-app.use('/api/stats',         statsRouter);
-app.use('/api/downloads',     downloadsRouter);
+  app.use(cors());
+  app.use(express.json({ limit: '50mb' }));
 
-// ─── Serve uploaded APKs ──────────────────────────────────────────────────────
-const dataDir = process.env.DATA_DIR
-  ? path.resolve(process.env.DATA_DIR)
-  : path.join(__dirname, '..', 'data');
-app.use('/downloads', express.static(path.join(dataDir, 'downloads')));
+  // ─── API Routes ───────────────────────────────────────────────────────────────
+  app.use('/api/receipts',      receiptsRouter);
+  app.use('/api/trips',         tripsRouter);
+  app.use('/api/local-periods', localPeriodsRouter);
+  app.use('/api/version',       versionRouter);
+  app.use('/api/stats',         statsRouter);
+  app.use('/api/downloads',     downloadsRouter);
 
-// ─── Serve React frontend in production ───────────────────────────────────────
-const clientDist = path.join(__dirname, '..', 'client', 'dist');
-if (process.env.NODE_ENV === 'production') {
-  app.use(express.static(clientDist));
-  app.get('*', (_req, res) => {
-    res.sendFile(path.join(clientDist, 'index.html'));
+  // ─── Serve uploaded APKs ──────────────────────────────────────────────────────
+  const dataDir = process.env.DATA_DIR
+    ? path.resolve(process.env.DATA_DIR)
+    : path.join(__dirname, '..', 'data');
+  app.use('/downloads', express.static(path.join(dataDir, 'downloads')));
+
+  // ─── Serve React frontend in production ───────────────────────────────────────
+  const clientDist = path.join(__dirname, '..', 'client', 'dist');
+  if (process.env.NODE_ENV === 'production') {
+    app.use(express.static(clientDist));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(clientDist, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, () => {
+    console.log(`ScanReceipt server running on http://localhost:${PORT}`);
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`API available at http://localhost:${PORT}/api`);
+      console.log(`Frontend dev server: http://localhost:5173`);
+    }
   });
 }
 
-app.listen(PORT, () => {
-  console.log(`ScanReceipt server running on http://localhost:${PORT}`);
-  if (process.env.NODE_ENV !== 'production') {
-    console.log(`API available at http://localhost:${PORT}/api`);
-    console.log(`Frontend dev server: http://localhost:5173`);
-  }
+main().catch(err => {
+  console.error('Startup failed:', err);
+  process.exit(1);
 });
