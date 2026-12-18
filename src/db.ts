@@ -9,8 +9,8 @@ const DATA_DIR = process.env.DATA_DIR
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-// Override DATABASE_URL to use DATA_DIR if custom path is set
-if (process.env.DATA_DIR) {
+// Set DATABASE_URL — use DATA_DIR if set, else /data mount (Railway), else local data/
+if (!process.env.DATABASE_URL) {
   process.env.DATABASE_URL = `file:${path.join(DATA_DIR, 'receipts.db')}`;
 }
 
