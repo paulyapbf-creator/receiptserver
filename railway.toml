@@ -1,6 +1,6 @@
 [build]
 builder = "nixpacks"
-buildCommand = "npm install && cd client && npm install && cd .. && npm run build"
+buildCommand = "echo 'DATABASE_URL=file:/data/receipts.db' > .env && npm install && cd client && npm install && cd .. && npm run build"
 
 [deploy]
 startCommand = "node dist/index.js"
