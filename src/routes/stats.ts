@@ -10,7 +10,7 @@ router.get('/', async (_req: Request, res: Response) => {
       _sum:   { amount: true },
       _avg:   { amount: true },
     }),
-    prisma.receipt.findMany({ select: { date: true, merchantName: true, amount: true } }),
+    prisma.receipt.findMany({ select: { date: true, merchantName: true, amount: true, currency: true, status: true } }),
     prisma.syncLog.findMany({ orderBy: { syncedAt: 'desc' }, take: 20 }),
   ]);
 
@@ -43,12 +43,27 @@ router.get('/', async (_req: Request, res: Response) => {
     .slice(0, 10)
     .map(([merchant_name, v]) => ({ merchant_name, count: v.count, total: v.total }));
 
+  // Per-currency totals
+  const byCurrency: Record<string, number> = {};
+  for (const r of receipts) {
+    byCurrency[r.currency] = (byCurrency[r.currency] || 0) + r.amount;
+  }
+
+  // By status count
+  const byStatus: Record<string, number> = { trip: 0, local: 0, unassigned: 0 };
+  for (const r of receipts) {
+    const s = r.status || 'unassigned';
+    byStatus[s] = (byStatus[s] || 0) + 1;
+  }
+
   res.json({
     totalCount:      totalAgg._count.id,
     totalAmount:     totalAgg._sum.amount  ?? 0,
     avgAmount:       totalAgg._avg.amount  ?? 0,
     thisMonthCount:  monthReceipts.length,
     thisMonthAmount: monthReceipts.reduce((s, r) => s + r.amount, 0),
+    byCurrency,
+    byStatus,
     byMonth,
     topMerchants,
     syncLog,

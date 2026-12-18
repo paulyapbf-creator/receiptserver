@@ -1,6 +1,12 @@
 import { useState, useMemo, useCallback } from 'react';
 import type { ServerReceipt, SortField, SortOrder } from '../types';
 
+const STATUS_BADGE: Record<string, string> = {
+  trip:       'bg-blue-100 text-blue-700',
+  local:      'bg-green-100 text-green-700',
+  unassigned: 'bg-gray-100 text-gray-500',
+};
+
 interface Props {
   receipts: ServerReceipt[];
   selected: ServerReceipt | null;
@@ -30,8 +36,16 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
   const [sortField, setSortField]   = useState<SortField>('date');
   const [sortOrder, setSortOrder]   = useState<SortOrder>('desc');
   const [search, setSearch]         = useState('');
+  const [filterCurrency, setFilterCurrency] = useState('');
+  const [filterStatus, setFilterStatus]     = useState('');
   const [page, setPage]             = useState(1);
   const PAGE_SIZE = 25;
+
+  // Distinct currency list from loaded receipts
+  const currencies = useMemo(() => {
+    const s = new Set(receipts.map(r => r.currency).filter(Boolean));
+    return Array.from(s).sort();
+  }, [receipts]);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -44,16 +58,14 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
   };
 
   const filtered = useMemo(() => {
-    const q = search.toLowerCase();
-    return q
-      ? receipts.filter(
-          r =>
-            r.merchantName.toLowerCase().includes(q) ||
-            r.description.toLowerCase().includes(q) ||
-            r.date.includes(q)
-        )
-      : receipts;
-  }, [receipts, search]);
+    return receipts.filter(r => {
+      const q = search.toLowerCase();
+      if (q && !r.merchantName.toLowerCase().includes(q) && !r.description.toLowerCase().includes(q) && !r.date.includes(q)) return false;
+      if (filterCurrency && r.currency !== filterCurrency) return false;
+      if (filterStatus   && (r.status || 'unassigned') !== filterStatus) return false;
+      return true;
+    });
+  }, [receipts, search, filterCurrency, filterStatus]);
 
   const sorted = useMemo(() => {
     return [...filtered].sort((a, b) => {
@@ -72,16 +84,18 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
   const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const paginated = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  const totalFiltered = useMemo(
-    () => filtered.reduce((s, r) => s + r.amount, 0),
-    [filtered]
-  );
+  const totalsByCurrency = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const r of filtered) m[r.currency] = (m[r.currency] || 0) + r.amount;
+    return m;
+  }, [filtered]);
 
   const exportCsv = useCallback(() => {
-    const header = 'ID,Date,Merchant,Description,Amount,Synced At\n';
-    const rows = sorted.map(r =>
-      [r.id, r.date, `"${r.merchantName}"`, `"${r.description}"`, r.amount.toFixed(2), r.syncedAt].join(',')
-    );
+    const header = 'ID,Date,Merchant,Category,Currency,Amount,Status,Assignment,Synced At\n';
+    const rows = sorted.map(r => {
+      const assign = r.trip?.description || r.localPeriod?.description || '';
+      return [r.id, r.date, `"${r.merchantName}"`, `"${r.description}"`, r.currency, r.amount.toFixed(2), r.status || 'unassigned', `"${assign}"`, r.syncedAt].join(',');
+    });
     const blob = new Blob([header + rows.join('\n')], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -100,22 +114,30 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
       <div className="px-4 py-3 border-b border-gray-200 flex flex-wrap gap-3 items-center">
         <input
           type="search"
-          placeholder="Search merchant, description, date..."
+          placeholder="Search merchant, category, date..."
           value={search}
           onChange={e => { setSearch(e.target.value); setPage(1); }}
           className="input flex-1 min-w-48"
         />
-        <div className="flex items-center gap-2 text-sm text-gray-500">
+        <select value={filterCurrency} onChange={e => { setFilterCurrency(e.target.value); setPage(1); }} className="input w-auto">
+          <option value="">All currencies</option>
+          {currencies.map(c => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <select value={filterStatus} onChange={e => { setFilterStatus(e.target.value); setPage(1); }} className="input w-auto">
+          <option value="">All status</option>
+          <option value="trip">Trip</option>
+          <option value="local">Local</option>
+          <option value="unassigned">Unassigned</option>
+        </select>
+        <div className="flex items-center gap-2 text-sm text-gray-500 flex-wrap">
           <span>{filtered.length} receipts</span>
-          <span>·</span>
-          <span className="font-medium text-primary-800">RM {totalFiltered.toFixed(2)}</span>
+          {Object.entries(totalsByCurrency).map(([cur, total]) => (
+            <span key={cur} className="font-medium text-primary-800">{cur} {total.toFixed(2)}</span>
+          ))}
         </div>
-        <button onClick={exportCsv} className="btn-secondary">
-          ↓ CSV
-        </button>
-        <button onClick={onRefresh} className="btn-secondary" title="Refresh">
-          ↺
-        </button>
+        <button onClick={exportCsv} className="btn-secondary">↓ CSV</button>
+        <a href="/api/receipts/export/csv" download className="btn-secondary">↓ Full CSV</a>
+        <button onClick={onRefresh} className="btn-secondary" title="Refresh">↺</button>
       </div>
 
       {/* Table */}
@@ -157,9 +179,15 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
                   <td className="td font-mono text-xs whitespace-nowrap">{formatDate(r.date)}</td>
                   <td className="td font-medium max-w-48">
                     <span className="truncate block">{r.merchantName}</span>
+                    <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium ${STATUS_BADGE[r.status || 'unassigned'] || STATUS_BADGE.unassigned}`}>
+                      {r.status || 'unassigned'}
+                    </span>
                   </td>
                   <td className="td text-gray-500 max-w-64">
                     <span className="truncate block">{r.description || '-'}</span>
+                    {(r.trip || r.localPeriod) && (
+                      <span className="truncate block text-xs text-gray-400">{r.trip?.description || r.localPeriod?.description}</span>
+                    )}
                   </td>
                   <td className="td text-right font-semibold text-primary-800 whitespace-nowrap">
                     {formatCurrency(r.amount, r.currency)}

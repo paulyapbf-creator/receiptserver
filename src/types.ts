@@ -6,32 +6,50 @@ export interface MobileReceipt {
   amount: number;
   currency: string;
   imageUri: string;
+  cloudinaryUrl?: string;
+  ocrHash?: string;
   rawOcrText: string;
   createdAt: string;
   updatedAt: string;
+  tripId?: number | null;
+  localId?: number | null;
+  status?: string;
+  assignment?: {
+    id: number;
+    description: string;
+    dateFrom?: string;
+    dateTo?: string;
+    periodType?: string;
+  } | null;
+}
+
+export interface MobileTrip {
+  id: number;
+  description: string;
+  dateFrom: string;
+  dateTo: string;
+  createdAt?: string;
+}
+
+export interface MobileLocalPeriod {
+  id: number;
+  description: string;
+  periodType: string;
+  dateFrom: string;
+  dateTo: string;
+  createdAt?: string;
 }
 
 export interface SyncPayload {
   receipts: MobileReceipt[];
+  trips?: MobileTrip[];
+  localPeriods?: MobileLocalPeriod[];
   exportedAt: string;
-}
-
-export interface DbReceipt {
-  id: number;
-  source_id: number;
-  date: string;
-  merchant_name: string;
-  description: string;
-  amount: number;
-  image_uri: string;
-  raw_ocr_text: string;
-  synced_at: string;
-  device_created_at: string;
 }
 
 export interface SyncLog {
   id: number;
-  synced_at: string;
+  syncedAt: string;
   count: number;
-  client_version: string;
+  clientVersion: string;
 }

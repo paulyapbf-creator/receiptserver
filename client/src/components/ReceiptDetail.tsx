@@ -23,10 +23,19 @@ function formatDateTime(iso: string) {
   return new Date(iso).toLocaleString();
 }
 
+const STATUS_COLORS: Record<string, string> = {
+  trip:        'bg-blue-100 text-blue-800',
+  local:       'bg-green-100 text-green-800',
+  unassigned:  'bg-gray-100 text-gray-600',
+};
+
 export default function ReceiptDetail({ receipt, onClose, onDeleted }: Props) {
   const [showOcr, setShowOcr] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [imgError, setImgError] = useState(false);
+
+  const imgUrl = receipt.cloudinaryUrl || receipt.imageUri || '';
 
   const handleDelete = async () => {
     if (!confirmDelete) { setConfirmDelete(true); return; }
@@ -39,6 +48,9 @@ export default function ReceiptDetail({ receipt, onClose, onDeleted }: Props) {
       setConfirmDelete(false);
     }
   };
+
+  const assignment = receipt.trip || receipt.localPeriod;
+  const status = receipt.status || 'unassigned';
 
   return (
     <div className="card flex flex-col h-full">
@@ -54,7 +66,22 @@ export default function ReceiptDetail({ receipt, onClose, onDeleted }: Props) {
         <div className="text-center py-4 bg-primary-50 rounded-lg">
           <p className="text-3xl font-bold text-primary-800">{formatCurrency(receipt.amount, receipt.currency)}</p>
           <p className="text-sm text-gray-500 mt-1">{receipt.merchantName}</p>
+          <span className={`inline-block mt-2 px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[status] || STATUS_COLORS.unassigned}`}>
+            {status}
+          </span>
         </div>
+
+        {/* Receipt Image */}
+        {imgUrl && !imgError && (
+          <div className="border border-gray-200 rounded-lg overflow-hidden bg-gray-50">
+            <img
+              src={imgUrl}
+              alt="Receipt"
+              className="w-full object-contain max-h-72"
+              onError={() => setImgError(true)}
+            />
+          </div>
+        )}
 
         {/* Fields */}
         <dl className="space-y-2 text-sm">
@@ -76,6 +103,17 @@ export default function ReceiptDetail({ receipt, onClose, onDeleted }: Props) {
             <dt className="text-gray-500 font-medium">Currency</dt>
             <dd className="text-gray-900 font-mono">{receipt.currency || 'MYR'}</dd>
           </div>
+          {assignment && (
+            <div className="flex justify-between py-1.5 border-b border-gray-100">
+              <dt className="text-gray-500 font-medium">{status === 'trip' ? 'Trip' : 'Period'}</dt>
+              <dd className="text-gray-900 text-right max-w-[60%]">
+                {assignment.description}
+                {(assignment.dateFrom || assignment.dateTo) && (
+                  <span className="block text-xs text-gray-400">{assignment.dateFrom} – {assignment.dateTo}</span>
+                )}
+              </dd>
+            </div>
+          )}
           <div className="flex justify-between py-1.5 border-b border-gray-100">
             <dt className="text-gray-500 font-medium">Synced At</dt>
             <dd className="text-gray-500 text-xs text-right">{formatDateTime(receipt.syncedAt)}</dd>
@@ -117,18 +155,12 @@ export default function ReceiptDetail({ receipt, onClose, onDeleted }: Props) {
           <>
             <span className="text-xs text-red-600 self-center mr-2">Confirm delete?</span>
             <button onClick={() => setConfirmDelete(false)} className="btn-secondary text-xs">Cancel</button>
-            <button
-              onClick={handleDelete}
-              disabled={deleting}
-              className="btn-danger text-xs"
-            >
+            <button onClick={handleDelete} disabled={deleting} className="btn-danger text-xs">
               {deleting ? 'Deleting...' : 'Yes, Delete'}
             </button>
           </>
         ) : (
-          <button onClick={handleDelete} className="btn-danger text-xs">
-            Delete
-          </button>
+          <button onClick={handleDelete} className="btn-danger text-xs">Delete</button>
         )}
       </div>
     </div>

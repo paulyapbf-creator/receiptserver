@@ -22,24 +22,34 @@ export default function StatsPanel({ stats }: Props) {
     <div className="space-y-6">
       {/* Summary Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <StatCard
-          label="Total Receipts"
-          value={stats.totalCount.toLocaleString()}
-        />
-        <StatCard
-          label="Total Amount"
-          value={`RM ${stats.totalAmount.toFixed(2)}`}
-        />
-        <StatCard
-          label="This Month"
-          value={`RM ${stats.thisMonthAmount.toFixed(2)}`}
-          sub={`${stats.thisMonthCount} receipt${stats.thisMonthCount !== 1 ? 's' : ''}`}
-        />
-        <StatCard
-          label="Avg per Receipt"
-          value={`RM ${stats.avgAmount.toFixed(2)}`}
-        />
+        <StatCard label="Total Receipts" value={stats.totalCount.toLocaleString()} />
+        <StatCard label="This Month" value={`${stats.thisMonthCount} receipts`} sub={`RM ${stats.thisMonthAmount.toFixed(2)}`} />
+        <StatCard label="Avg per Receipt" value={`RM ${stats.avgAmount.toFixed(2)}`} />
+        <div className="card p-5">
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">By Status</p>
+          {Object.entries(stats.byStatus || {}).map(([s, n]) => (
+            <div key={s} className="flex justify-between text-sm">
+              <span className="text-gray-600 capitalize">{s}</span>
+              <span className="font-semibold text-primary-800">{n}</span>
+            </div>
+          ))}
+        </div>
       </div>
+
+      {/* Per-currency totals */}
+      {stats.byCurrency && Object.keys(stats.byCurrency).length > 0 && (
+        <div className="card p-4">
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Totals by Currency</p>
+          <div className="flex flex-wrap gap-4">
+            {Object.entries(stats.byCurrency).map(([cur, total]) => (
+              <div key={cur} className="text-center">
+                <p className="text-xs text-gray-400">{cur}</p>
+                <p className="text-xl font-bold text-primary-800">{total.toFixed(2)}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Monthly Breakdown */}
@@ -130,13 +140,13 @@ export default function StatsPanel({ stats }: Props) {
               ) : (
                 stats.syncLog.map(log => (
                   <tr key={log.id} className="hover:bg-gray-50">
-                    <td className="td text-xs font-mono">{new Date(log.synced_at).toLocaleString()}</td>
+                    <td className="td text-xs font-mono">{new Date(log.syncedAt).toLocaleString()}</td>
                     <td className="td">
                       <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
                         +{log.count}
                       </span>
                     </td>
-                    <td className="td text-xs text-gray-400">{log.client_version}</td>
+                    <td className="td text-xs text-gray-400">{log.clientVersion}</td>
                   </tr>
                 ))
               )}

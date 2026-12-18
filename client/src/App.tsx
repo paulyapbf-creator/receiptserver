@@ -4,8 +4,9 @@ import type { ServerReceipt, Stats, VersionInfo } from './types';
 import StatsPanel from './components/StatsPanel';
 import ReceiptTable from './components/ReceiptTable';
 import ReceiptDetail from './components/ReceiptDetail';
+import TripsPanel from './components/TripsPanel';
 
-type Tab = 'receipts' | 'stats' | 'settings';
+type Tab = 'receipts' | 'trips' | 'stats' | 'settings';
 
 function SettingsPanel() {
   const [ver, setVer]         = useState<VersionInfo | null>(null);
@@ -191,7 +192,7 @@ export default function App() {
       const [r, s] = await Promise.all([getReceipts(), getStats()]);
       setReceipts(r.receipts);
       setStats(s);
-      if (s.syncLog.length > 0) setLastSync(s.syncLog[0].synced_at);
+      if (s.syncLog.length > 0) setLastSync(s.syncLog[0].syncedAt);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Failed to load data');
     } finally {
@@ -209,6 +210,7 @@ export default function App() {
 
   const TABS: { key: Tab; label: string; icon: string }[] = [
     { key: 'receipts', label: 'Receipts',   icon: '🧾' },
+    { key: 'trips',    label: 'Trips',      icon: '✈️' },
     { key: 'stats',    label: 'Statistics', icon: '📊' },
     { key: 'settings', label: 'Settings',   icon: '⚙️' },
   ];
@@ -304,6 +306,8 @@ export default function App() {
                 )}
               </div>
             )}
+
+            {tab === 'trips' && <TripsPanel />}
 
             {tab === 'stats' && stats && (
               <StatsPanel stats={stats} />

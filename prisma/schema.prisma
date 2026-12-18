@@ -8,17 +8,45 @@ generator client {
 }
 
 model Receipt {
-  id              Int    @id @default(autoincrement())
-  sourceId        Int    @unique @default(0)
+  id              Int          @id @default(autoincrement())
+  sourceId        Int          @unique @default(0)
   date            String
   merchantName    String
-  description     String @default("")
-  amount          Float  @default(0)
-  currency        String @default("MYR")
-  imageUri        String @default("")
-  rawOcrText      String @default("")
+  description     String       @default("")
+  amount          Float        @default(0)
+  currency        String       @default("MYR")
+  imageUri        String       @default("")
+  cloudinaryUrl   String       @default("")
+  ocrHash         String       @default("")
+  rawOcrText      String       @default("")
+  status          String       @default("unassigned") // "trip" | "local" | "unassigned"
   syncedAt        String
-  deviceCreatedAt String @default("")
+  deviceCreatedAt String       @default("")
+  tripId          Int?
+  localId         Int?
+  trip            Trip?        @relation(fields: [tripId], references: [id])
+  localPeriod     LocalPeriod? @relation(fields: [localId], references: [id])
+}
+
+model Trip {
+  id          Int       @id @default(autoincrement())
+  sourceId    Int       @unique @default(0)
+  description String
+  dateFrom    String    @default("")
+  dateTo      String    @default("")
+  syncedAt    String    @default("")
+  receipts    Receipt[]
+}
+
+model LocalPeriod {
+  id          Int       @id @default(autoincrement())
+  sourceId    Int       @unique @default(0)
+  description String
+  periodType  String    @default("monthly") // "monthly" | "custom"
+  dateFrom    String    @default("")
+  dateTo      String    @default("")
+  syncedAt    String    @default("")
+  receipts    Receipt[]
 }
 
 model SyncLog {

@@ -1,4 +1,4 @@
-import type { ServerReceipt, Stats, VersionInfo } from './types';
+import type { ServerReceipt, ServerTrip, ServerLocalPeriod, Stats, VersionInfo } from './types';
 
 async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, options);
@@ -13,13 +13,37 @@ export async function getReceipts(params?: {
   sort?: string;
   order?: 'asc' | 'desc';
   q?: string;
+  currency?: string;
+  status?: string;
+  tripId?: number;
+  localId?: number;
 }): Promise<{ receipts: ServerReceipt[]; total: number }> {
   const qs = new URLSearchParams();
-  if (params?.sort)  qs.set('sort',  params.sort);
-  if (params?.order) qs.set('order', params.order);
-  if (params?.q)     qs.set('q',     params.q);
+  if (params?.sort)     qs.set('sort',     params.sort);
+  if (params?.order)    qs.set('order',    params.order);
+  if (params?.q)        qs.set('q',        params.q);
+  if (params?.currency) qs.set('currency', params.currency);
+  if (params?.status)   qs.set('status',   params.status);
+  if (params?.tripId)   qs.set('tripId',   String(params.tripId));
+  if (params?.localId)  qs.set('localId',  String(params.localId));
   const query = qs.toString() ? `?${qs}` : '';
   return apiFetch(`/receipts${query}`);
+}
+
+export async function getTrips(): Promise<{ trips: ServerTrip[] }> {
+  return apiFetch('/trips');
+}
+
+export async function getTripReceipts(id: number): Promise<{ trip: ServerTrip & { receipts: ServerReceipt[] } }> {
+  return apiFetch(`/trips/${id}/receipts`);
+}
+
+export async function getLocalPeriods(): Promise<{ localPeriods: ServerLocalPeriod[] }> {
+  return apiFetch('/local-periods');
+}
+
+export async function getLocalPeriodReceipts(id: number): Promise<{ localPeriod: ServerLocalPeriod & { receipts: ServerReceipt[] } }> {
+  return apiFetch(`/local-periods/${id}/receipts`);
 }
 
 export async function deleteReceipt(id: number): Promise<void> {

@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import prisma from '../db';
-import type { MobileReceipt, SyncPayload } from '../types';
+import type { MobileReceipt, MobileTrip, MobileLocalPeriod, SyncPayload } from '../types';
 
 const router = Router();
 
@@ -15,40 +15,69 @@ router.post('/sync', async (req: Request, res: Response) => {
 
   const now = new Date().toISOString();
   const clientVersion = (req.headers['x-client-version'] as string) || 'unknown';
-
   const valid = body.receipts.filter((r: MobileReceipt) => r.date && r.merchantName);
+  const trips: MobileTrip[] = Array.isArray(body.trips) ? body.trips : [];
+  const localPeriods: MobileLocalPeriod[] = Array.isArray(body.localPeriods) ? body.localPeriods : [];
 
   try {
-    // Upsert by sourceId so repeated syncs don't create duplicates
+    // 1. Upsert trips
+    for (const t of trips) {
+      await prisma.trip.upsert({
+        where:  { sourceId: t.id },
+        update: { description: t.description, dateFrom: t.dateFrom || '', dateTo: t.dateTo || '', syncedAt: now },
+        create: { sourceId: t.id, description: t.description, dateFrom: t.dateFrom || '', dateTo: t.dateTo || '', syncedAt: now },
+      });
+    }
+
+    // 2. Upsert local periods
+    for (const lp of localPeriods) {
+      await prisma.localPeriod.upsert({
+        where:  { sourceId: lp.id },
+        update: { description: lp.description, periodType: lp.periodType || 'monthly', dateFrom: lp.dateFrom || '', dateTo: lp.dateTo || '', syncedAt: now },
+        create: { sourceId: lp.id, description: lp.description, periodType: lp.periodType || 'monthly', dateFrom: lp.dateFrom || '', dateTo: lp.dateTo || '', syncedAt: now },
+      });
+    }
+
+    // 3. Build sourceId → server id maps
+    const tripMap = new Map<number, number>();
+    for (const t of trips) {
+      const row = await prisma.trip.findUnique({ where: { sourceId: t.id }, select: { id: true } });
+      if (row) tripMap.set(t.id, row.id);
+    }
+    const localMap = new Map<number, number>();
+    for (const lp of localPeriods) {
+      const row = await prisma.localPeriod.findUnique({ where: { sourceId: lp.id }, select: { id: true } });
+      if (row) localMap.set(lp.id, row.id);
+    }
+
+    // 4. Upsert receipts
     await prisma.$transaction(
-      valid.map((item: MobileReceipt) =>
-        prisma.receipt.upsert({
+      valid.map((item: MobileReceipt) => {
+        const serverTripId  = item.tripId  != null ? (tripMap.get(item.tripId)   ?? null) : null;
+        const serverLocalId = item.localId != null ? (localMap.get(item.localId) ?? null) : null;
+        const status = item.status || (serverTripId ? 'trip' : serverLocalId ? 'local' : 'unassigned');
+        const data = {
+          date:            item.date,
+          merchantName:    item.merchantName,
+          description:     item.description  || '',
+          amount:          item.amount        ?? 0,
+          currency:        item.currency      || 'MYR',
+          imageUri:        item.imageUri      || '',
+          cloudinaryUrl:   item.cloudinaryUrl || '',
+          ocrHash:         item.ocrHash       || '',
+          rawOcrText:      item.rawOcrText    || '',
+          status,
+          tripId:          serverTripId,
+          localId:         serverLocalId,
+          syncedAt:        now,
+          deviceCreatedAt: item.createdAt     || '',
+        };
+        return prisma.receipt.upsert({
           where:  { sourceId: item.id ?? 0 },
-          update: {
-            date:            item.date,
-            merchantName:    item.merchantName,
-            description:     item.description  || '',
-            amount:          item.amount        ?? 0,
-            currency:        item.currency      || 'MYR',
-            imageUri:        item.imageUri      || '',
-            rawOcrText:      item.rawOcrText    || '',
-            syncedAt:        now,
-            deviceCreatedAt: item.createdAt     || '',
-          },
-          create: {
-            sourceId:        item.id ?? 0,
-            date:            item.date,
-            merchantName:    item.merchantName,
-            description:     item.description  || '',
-            amount:          item.amount        ?? 0,
-            currency:        item.currency      || 'MYR',
-            imageUri:        item.imageUri      || '',
-            rawOcrText:      item.rawOcrText    || '',
-            syncedAt:        now,
-            deviceCreatedAt: item.createdAt     || '',
-          },
-        })
-      )
+          update: data,
+          create: { sourceId: item.id ?? 0, ...data },
+        });
+      })
     );
 
     await prisma.syncLog.create({
@@ -63,33 +92,62 @@ router.post('/sync', async (req: Request, res: Response) => {
   }
 });
 
+// ─── GET /api/receipts/export/csv ─────────────────────────────────────────────
+router.get('/export/csv', async (req: Request, res: Response) => {
+  const receipts = await prisma.receipt.findMany({
+    orderBy: [{ status: 'asc' }, { date: 'desc' }],
+    include: { trip: true, localPeriod: true },
+  });
+  const header = 'ID,Date,Merchant,Category,Currency,Amount,Status,Assignment,Period From,Period To,Synced At\n';
+  const rows = receipts.map(r => {
+    const assignment = r.trip?.description || r.localPeriod?.description || '';
+    const periodFrom = r.trip?.dateFrom || r.localPeriod?.dateFrom || '';
+    const periodTo   = r.trip?.dateTo   || r.localPeriod?.dateTo   || '';
+    return [r.id, r.date, `"${r.merchantName.replace(/"/g,'""')}"`, `"${r.description.replace(/"/g,'""')}"`,
+      r.currency, r.amount.toFixed(2), r.status, `"${assignment}"`, periodFrom, periodTo, r.syncedAt].join(',');
+  });
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', `attachment; filename="receipts_${new Date().toISOString().split('T')[0]}.csv"`);
+  res.send(header + rows.join('\n'));
+});
+
+// ─── GET /api/receipts/export/json ────────────────────────────────────────────
+router.get('/export/json', async (req: Request, res: Response) => {
+  const receipts = await prisma.receipt.findMany({
+    orderBy: { date: 'desc' },
+    include: { trip: true, localPeriod: true },
+  });
+  res.setHeader('Content-Disposition', `attachment; filename="receipts_${new Date().toISOString().split('T')[0]}.json"`);
+  res.json({ receipts, exportedAt: new Date().toISOString() });
+});
+
 // ─── GET /api/receipts ────────────────────────────────────────────────────────
 router.get('/', async (req: Request, res: Response) => {
-  const { sort = 'date', order = 'desc', q = '' } = req.query as Record<string, string>;
+  const { sort = 'date', order = 'desc', q = '', currency = '', status = '', tripId = '', localId = '' } = req.query as Record<string, string>;
 
   const SORT_MAP: Record<string, string> = {
-    date:         'date',
-    merchantName: 'merchantName',
-    description:  'description',
-    amount:       'amount',
-    syncedAt:     'syncedAt',
+    date: 'date', merchantName: 'merchantName', description: 'description', amount: 'amount', syncedAt: 'syncedAt',
   };
   const sortField = SORT_MAP[sort] ?? 'date';
   const sortOrder = order === 'asc' ? 'asc' : 'desc';
 
-  const where = q
-    ? {
-        OR: [
-          { merchantName: { contains: q } },
-          { description:  { contains: q } },
-          { date:         { contains: q } },
-        ],
-      }
-    : undefined;
+  const where: Record<string, unknown> = {};
+  if (currency) where.currency = currency;
+  if (status)   where.status   = status;
+  if (tripId)   where.tripId   = parseInt(tripId);
+  if (localId)  where.localId  = parseInt(localId);
+  if (q) {
+    where.OR = [
+      { merchantName: { contains: q } },
+      { description:  { contains: q } },
+      { date:         { contains: q } },
+    ];
+  }
 
   const receipts = await prisma.receipt.findMany({
     where,
     orderBy: { [sortField]: sortOrder },
+    include: { trip: true, localPeriod: true },
   });
 
   res.json({ receipts, total: receipts.length });
