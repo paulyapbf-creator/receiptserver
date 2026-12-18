@@ -11,18 +11,49 @@ import statsRouter from './routes/stats';
 import downloadsRouter from './routes/downloads';
 import prisma from './db';
 
-// Run startup migrations for columns added after initial deploy
+// Run startup migrations for schema changes added after initial deploy
 (async () => {
+  // Original columns
+  try { await prisma.$executeRawUnsafe(`ALTER TABLE "Receipt" ADD COLUMN "currency" TEXT NOT NULL DEFAULT 'MYR'`); } catch { /* exists */ }
+  try { await prisma.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "Receipt_sourceId_key" ON "Receipt"("sourceId")`); } catch { /* exists */ }
+
+  // New Receipt columns (trips/local period sync)
+  try { await prisma.$executeRawUnsafe(`ALTER TABLE "Receipt" ADD COLUMN "cloudinaryUrl" TEXT NOT NULL DEFAULT ''`); } catch { /* exists */ }
+  try { await prisma.$executeRawUnsafe(`ALTER TABLE "Receipt" ADD COLUMN "ocrHash" TEXT NOT NULL DEFAULT ''`); } catch { /* exists */ }
+  try { await prisma.$executeRawUnsafe(`ALTER TABLE "Receipt" ADD COLUMN "rawOcrText" TEXT NOT NULL DEFAULT ''`); } catch { /* exists */ }
+  try { await prisma.$executeRawUnsafe(`ALTER TABLE "Receipt" ADD COLUMN "status" TEXT NOT NULL DEFAULT 'unassigned'`); } catch { /* exists */ }
+  try { await prisma.$executeRawUnsafe(`ALTER TABLE "Receipt" ADD COLUMN "deviceCreatedAt" TEXT NOT NULL DEFAULT ''`); } catch { /* exists */ }
+  try { await prisma.$executeRawUnsafe(`ALTER TABLE "Receipt" ADD COLUMN "tripId" INTEGER`); } catch { /* exists */ }
+  try { await prisma.$executeRawUnsafe(`ALTER TABLE "Receipt" ADD COLUMN "localId" INTEGER`); } catch { /* exists */ }
+
+  // Trip table
   try {
-    await prisma.$executeRawUnsafe(
-      `ALTER TABLE "Receipt" ADD COLUMN "currency" TEXT NOT NULL DEFAULT 'MYR'`
-    );
-  } catch { /* column already exists */ }
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "Trip" (
+        "id"          INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+        "sourceId"    INTEGER NOT NULL UNIQUE DEFAULT 0,
+        "description" TEXT NOT NULL,
+        "dateFrom"    TEXT NOT NULL DEFAULT '',
+        "dateTo"      TEXT NOT NULL DEFAULT '',
+        "syncedAt"    TEXT NOT NULL DEFAULT ''
+      )
+    `);
+  } catch { /* exists */ }
+
+  // LocalPeriod table
   try {
-    await prisma.$executeRawUnsafe(
-      `CREATE UNIQUE INDEX IF NOT EXISTS "Receipt_sourceId_key" ON "Receipt"("sourceId")`
-    );
-  } catch { /* index already exists */ }
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "LocalPeriod" (
+        "id"          INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+        "sourceId"    INTEGER NOT NULL UNIQUE DEFAULT 0,
+        "description" TEXT NOT NULL,
+        "periodType"  TEXT NOT NULL DEFAULT 'monthly',
+        "dateFrom"    TEXT NOT NULL DEFAULT '',
+        "dateTo"      TEXT NOT NULL DEFAULT '',
+        "syncedAt"    TEXT NOT NULL DEFAULT ''
+      )
+    `);
+  } catch { /* exists */ }
 })();
 
 const app = express();
