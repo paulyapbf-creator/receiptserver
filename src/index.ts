@@ -9,12 +9,24 @@ import localPeriodsRouter from './routes/localPeriods';
 import versionRouter from './routes/version';
 import statsRouter from './routes/stats';
 import downloadsRouter from './routes/downloads';
+import { addClient, removeClient } from './sseClients';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
 
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
+
+// ─── SSE: real-time sync notifications ───────────────────────────────────────
+app.get('/api/events', (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders();
+  res.write('event: connected\ndata: {}\n\n');
+  addClient(res);
+  req.on('close', () => removeClient(res));
+});
 
 // ─── API Routes ───────────────────────────────────────────────────────────────
 app.use('/api/receipts',      receiptsRouter);

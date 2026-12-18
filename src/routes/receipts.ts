@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import prisma from '../db';
 import type { MobileReceipt, MobileTrip, MobileLocalPeriod, SyncPayload } from '../types';
+import { broadcast } from '../sseClients';
 
 const router = Router();
 
@@ -107,6 +108,8 @@ router.post('/sync', async (req: Request, res: Response) => {
     await prisma.syncLog.create({
       data: { syncedAt: now, count: valid.length, clientVersion },
     });
+
+    broadcast('sync', { count: valid.length, syncedAt: now, clientVersion });
 
     res.json({ success: true, message: `${valid.length} receipts synced.`, syncedAt: now });
   } catch (err: unknown) {

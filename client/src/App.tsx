@@ -186,6 +186,7 @@ export default function App() {
   const [loading, setLoading]       = useState(true);
   const [error, setError]           = useState('');
   const [lastSync, setLastSync]     = useState('');
+  const [syncBanner, setSyncBanner] = useState<{ count: number; syncedAt: string } | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -204,6 +205,18 @@ export default function App() {
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  // SSE: listen for sync events from mobile app
+  useEffect(() => {
+    const es = new EventSource('/api/events');
+    es.addEventListener('sync', (e) => {
+      const data = JSON.parse(e.data) as { count: number; syncedAt: string };
+      setSyncBanner(data);
+      loadData();
+      setTimeout(() => setSyncBanner(null), 6000);
+    });
+    return () => es.close();
+  }, [loadData]);
 
   const handleDeleted = (id: number) => {
     setReceipts(prev => prev.filter(r => r.id !== id));
@@ -275,6 +288,21 @@ export default function App() {
           ))}
         </div>
       </nav>
+
+      {/* Sync banner */}
+      {syncBanner && (
+        <div className="bg-green-600 text-white text-sm px-4 py-2 flex items-center gap-3 shrink-0">
+          <div className="h-2 w-2 rounded-full bg-white animate-pulse shrink-0" />
+          <span>
+            Synced {syncBanner.count} receipt{syncBanner.count !== 1 ? 's' : ''} from mobile app
+            &nbsp;· {new Date(syncBanner.syncedAt).toLocaleTimeString()}
+          </span>
+          <div className="flex-1 h-1 bg-green-500 rounded overflow-hidden">
+            <div className="h-full bg-white/70 rounded animate-[shrink_6s_linear_forwards]" style={{ width: '100%' }} />
+          </div>
+          <button onClick={() => setSyncBanner(null)} className="text-green-200 hover:text-white ml-2">✕</button>
+        </div>
+      )}
 
       {/* Content */}
       <main className="flex-1 max-w-screen-xl mx-auto w-full px-4 py-5">
