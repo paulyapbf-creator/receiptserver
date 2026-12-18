@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { getReceipts, getStats, getVersion, updateVersion, uploadApk } from './api';
 import type { ServerReceipt, Stats, VersionInfo } from './types';
+
 import StatsPanel from './components/StatsPanel';
 import ReceiptTable from './components/ReceiptTable';
 import ReceiptDetail from './components/ReceiptDetail';
@@ -180,6 +181,7 @@ export default function App() {
   const [tab, setTab]               = useState<Tab>('receipts');
   const [receipts, setReceipts]     = useState<ServerReceipt[]>([]);
   const [stats, setStats]           = useState<Stats | null>(null);
+  const [ver, setVer]               = useState<VersionInfo | null>(null);
   const [selected, setSelected]     = useState<ServerReceipt | null>(null);
   const [loading, setLoading]       = useState(true);
   const [error, setError]           = useState('');
@@ -189,9 +191,10 @@ export default function App() {
     setLoading(true);
     setError('');
     try {
-      const [r, s] = await Promise.all([getReceipts(), getStats()]);
+      const [r, s, v] = await Promise.all([getReceipts(), getStats(), getVersion()]);
       setReceipts(r.receipts);
       setStats(s);
+      setVer(v);
       if (s.syncLog.length > 0) setLastSync(s.syncLog[0].syncedAt);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Failed to load data');
@@ -224,7 +227,10 @@ export default function App() {
             <span className="text-2xl">🧾</span>
             <div>
               <h1 className="text-lg font-bold leading-tight">ScanReceipt Dashboard</h1>
-              <p className="text-xs text-green-300 leading-tight">Receipt management portal</p>
+              <p className="text-xs text-green-300 leading-tight">
+                Receipt management portal
+                {ver && <span className="ml-2 text-gray-400">· App v{ver.version}</span>}
+              </p>
             </div>
           </div>
           <div className="text-right">
