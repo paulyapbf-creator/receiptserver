@@ -12,9 +12,39 @@ import downloadsRouter from './routes/downloads';
 import prisma from './db';
 
 async function runMigrations() {
-  // Original columns
-  try { await prisma.$executeRawUnsafe(`ALTER TABLE "Receipt" ADD COLUMN "currency" TEXT NOT NULL DEFAULT 'MYR'`); } catch { /* exists */ }
+  // Base tables (safe on fresh DB)
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "Receipt" (
+      "id"              INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+      "sourceId"        INTEGER NOT NULL UNIQUE DEFAULT 0,
+      "date"            TEXT NOT NULL,
+      "merchantName"    TEXT NOT NULL,
+      "description"     TEXT NOT NULL DEFAULT '',
+      "amount"          REAL NOT NULL DEFAULT 0,
+      "currency"        TEXT NOT NULL DEFAULT 'MYR',
+      "imageUri"        TEXT NOT NULL DEFAULT '',
+      "cloudinaryUrl"   TEXT NOT NULL DEFAULT '',
+      "ocrHash"         TEXT NOT NULL DEFAULT '',
+      "rawOcrText"      TEXT NOT NULL DEFAULT '',
+      "status"          TEXT NOT NULL DEFAULT 'unassigned',
+      "syncedAt"        TEXT NOT NULL DEFAULT '',
+      "deviceCreatedAt" TEXT NOT NULL DEFAULT '',
+      "tripId"          INTEGER,
+      "localId"         INTEGER
+    )
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "SyncLog" (
+      "id"            INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+      "syncedAt"      TEXT NOT NULL,
+      "count"         INTEGER NOT NULL,
+      "clientVersion" TEXT NOT NULL DEFAULT ''
+    )
+  `);
   try { await prisma.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "Receipt_sourceId_key" ON "Receipt"("sourceId")`); } catch { /* exists */ }
+
+  // ADD COLUMN migrations for existing deployments that have an older schema
+  try { await prisma.$executeRawUnsafe(`ALTER TABLE "Receipt" ADD COLUMN "currency" TEXT NOT NULL DEFAULT 'MYR'`); } catch { /* exists */ }
 
   // New Receipt columns (trips/local period sync)
   try { await prisma.$executeRawUnsafe(`ALTER TABLE "Receipt" ADD COLUMN "cloudinaryUrl" TEXT NOT NULL DEFAULT ''`); } catch { /* exists */ }
