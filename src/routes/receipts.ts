@@ -16,8 +16,32 @@ router.post('/sync', async (req: Request, res: Response) => {
   const now = new Date().toISOString();
   const clientVersion = (req.headers['x-client-version'] as string) || 'unknown';
   const valid = body.receipts.filter((r: MobileReceipt) => r.date && r.merchantName);
-  const trips: MobileTrip[] = Array.isArray(body.trips) ? body.trips : [];
-  const localPeriods: MobileLocalPeriod[] = Array.isArray(body.localPeriods) ? body.localPeriods : [];
+  let trips: MobileTrip[] = Array.isArray(body.trips) ? body.trips : [];
+  let localPeriods: MobileLocalPeriod[] = Array.isArray(body.localPeriods) ? body.localPeriods : [];
+
+  // Older app versions don't send trips/localPeriods arrays — reconstruct from receipt assignments
+  if (trips.length === 0) {
+    const seen = new Map<number, MobileTrip>();
+    for (const r of valid) {
+      if (r.status === 'trip' && r.tripId != null && r.assignment) {
+        if (!seen.has(r.tripId)) {
+          seen.set(r.tripId, { id: r.tripId, description: r.assignment.description || '', dateFrom: r.assignment.dateFrom || '', dateTo: r.assignment.dateTo || '' });
+        }
+      }
+    }
+    trips = [...seen.values()];
+  }
+  if (localPeriods.length === 0) {
+    const seen = new Map<number, MobileLocalPeriod>();
+    for (const r of valid) {
+      if (r.status === 'local' && r.localId != null && r.assignment) {
+        if (!seen.has(r.localId)) {
+          seen.set(r.localId, { id: r.localId, description: r.assignment.description || '', periodType: r.assignment.periodType || 'monthly', dateFrom: r.assignment.dateFrom || '', dateTo: r.assignment.dateTo || '' });
+        }
+      }
+    }
+    localPeriods = [...seen.values()];
+  }
 
   try {
     // 1. Upsert trips
