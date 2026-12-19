@@ -3,6 +3,7 @@ import {
   getTrips, getLocalPeriods, getTripReceipts, getLocalPeriodReceipts,
   createTrip, updateTrip, deleteTrip,
   createLocalPeriod, updateLocalPeriod, deleteLocalPeriod,
+  getReceipts, assignReceipt,
 } from '../api';
 import type { ServerTrip, ServerLocalPeriod, ServerReceipt } from '../types';
 
@@ -28,7 +29,87 @@ function TotalsDisplay({ totals }: { totals: Record<string, number> }) {
   );
 }
 
-function ReceiptMiniList({ receipts }: { receipts: ServerReceipt[] }) {
+// ── Receipt selector panel shown inside an expanded trip/local ───────────────
+
+interface ReceiptSelectorProps {
+  onAdd: (receipt: ServerReceipt) => void;
+  onClose: () => void;
+  excludeIds: Set<number>;
+}
+
+function ReceiptSelector({ onAdd, onClose, excludeIds }: ReceiptSelectorProps) {
+  const [receipts, setReceipts] = useState<ServerReceipt[]>([]);
+  const [loading, setLoading]   = useState(true);
+  const [q, setQ]               = useState('');
+
+  useEffect(() => {
+    getReceipts()
+      .then(r => setReceipts(r.receipts))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const filtered = receipts.filter(r => {
+    if (excludeIds.has(r.id)) return false;
+    if (!q) return true;
+    const lq = q.toLowerCase();
+    return r.merchantName.toLowerCase().includes(lq) || r.description.toLowerCase().includes(lq) || r.date.includes(lq);
+  });
+
+  return (
+    <div className="border border-primary-200 rounded-lg bg-white mt-3 overflow-hidden shadow-sm">
+      <div className="flex items-center justify-between px-3 py-2 bg-primary-50 border-b border-primary-100">
+        <span className="text-xs font-semibold text-primary-800">Select receipts to add</span>
+        <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-sm">✕</button>
+      </div>
+      <div className="p-2 border-b border-gray-100">
+        <input
+          className="input text-sm py-1"
+          placeholder="Search merchant, category, date..."
+          value={q}
+          onChange={e => setQ(e.target.value)}
+          autoFocus
+        />
+      </div>
+      <div className="max-h-64 overflow-y-auto divide-y divide-gray-50">
+        {loading && <p className="text-gray-400 text-sm p-3 text-center">Loading...</p>}
+        {!loading && filtered.length === 0 && (
+          <p className="text-gray-400 text-sm p-3 text-center">No receipts found</p>
+        )}
+        {filtered.map(r => (
+          <div key={r.id} className="flex items-center gap-3 px-3 py-2 hover:bg-gray-50">
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium truncate">{r.merchantName || '(no merchant)'}</p>
+              <p className="text-xs text-gray-400">{formatDate(r.date)} · {r.description || '-'}</p>
+              {r.status !== 'unassigned' && (
+                <p className="text-xs text-amber-600">
+                  Currently: {r.status === 'trip' ? (r.trip?.description || 'trip') : (r.localPeriod?.description || 'local period')}
+                </p>
+              )}
+            </div>
+            <span className="text-sm font-semibold text-primary-800 whitespace-nowrap shrink-0">
+              {formatCurrency(r.amount, r.currency)}
+            </span>
+            <button
+              onClick={() => onAdd(r)}
+              className="shrink-0 text-xs px-2 py-1 bg-primary-700 text-white rounded hover:bg-primary-800 transition-colors"
+            >
+              Add
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── Receipt list with Remove button ─────────────────────────────────────────
+
+interface ReceiptMiniListProps {
+  receipts: ServerReceipt[];
+  onRemove?: (id: number) => void;
+}
+
+function ReceiptMiniList({ receipts, onRemove }: ReceiptMiniListProps) {
   if (receipts.length === 0) return <p className="text-gray-400 text-sm py-4 text-center">No receipts</p>;
   return (
     <table className="w-full text-sm mt-2">
@@ -38,15 +119,27 @@ function ReceiptMiniList({ receipts }: { receipts: ServerReceipt[] }) {
           <th className="text-left py-1 text-gray-500 font-medium text-xs">Merchant</th>
           <th className="text-left py-1 text-gray-500 font-medium text-xs">Category</th>
           <th className="text-right py-1 text-gray-500 font-medium text-xs">Amount</th>
+          {onRemove && <th className="w-6" />}
         </tr>
       </thead>
       <tbody className="divide-y divide-gray-50">
         {receipts.map(r => (
-          <tr key={r.id}>
+          <tr key={r.id} className="group">
             <td className="py-1.5 text-xs text-gray-500 whitespace-nowrap">{formatDate(r.date)}</td>
             <td className="py-1.5 text-xs font-medium max-w-48 truncate">{r.merchantName}</td>
             <td className="py-1.5 text-xs text-gray-400 truncate">{r.description || '-'}</td>
             <td className="py-1.5 text-xs text-right font-semibold text-primary-800 whitespace-nowrap">{formatCurrency(r.amount, r.currency)}</td>
+            {onRemove && (
+              <td className="py-1.5 pl-2">
+                <button
+                  onClick={() => onRemove(r.id)}
+                  className="text-gray-300 hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100 text-xs"
+                  title="Remove from trip"
+                >
+                  ✕
+                </button>
+              </td>
+            )}
           </tr>
         ))}
       </tbody>
@@ -69,6 +162,10 @@ export default function TripsPanel() {
   const [tripReceipts, setTripReceipts]   = useState<Record<number, ServerReceipt[]>>({});
   const [localReceipts, setLocalReceipts] = useState<Record<number, ServerReceipt[]>>({});
   const [activeSection, setActiveSection] = useState<'trips' | 'local'>('trips');
+
+  // Add-receipt selector state
+  const [selectorTripId, setSelectorTripId]   = useState<number | null>(null);
+  const [selectorLocalId, setSelectorLocalId] = useState<number | null>(null);
 
   // Trip form state
   const [tripForm, setTripForm]       = useState<TripForm>(EMPTY_TRIP);
@@ -94,22 +191,50 @@ export default function TripsPanel() {
 
   useEffect(() => { loadAll(); }, [loadAll]);
 
+  const loadTripReceipts = async (id: number) => {
+    const { trip } = await getTripReceipts(id);
+    setTripReceipts(m => ({ ...m, [id]: trip.receipts }));
+  };
+
+  const loadLocalReceipts = async (id: number) => {
+    const { localPeriod } = await getLocalPeriodReceipts(id);
+    setLocalReceipts(m => ({ ...m, [id]: localPeriod.receipts }));
+  };
+
   const toggleTrip = async (id: number) => {
-    if (expandedTrip === id) { setExpandedTrip(null); return; }
+    if (expandedTrip === id) { setExpandedTrip(null); setSelectorTripId(null); return; }
     setExpandedTrip(id);
-    if (!tripReceipts[id]) {
-      const { trip } = await getTripReceipts(id);
-      setTripReceipts(m => ({ ...m, [id]: trip.receipts }));
-    }
+    if (!tripReceipts[id]) await loadTripReceipts(id);
   };
 
   const toggleLocal = async (id: number) => {
-    if (expandedLocal === id) { setExpandedLocal(null); return; }
+    if (expandedLocal === id) { setExpandedLocal(null); setSelectorLocalId(null); return; }
     setExpandedLocal(id);
-    if (!localReceipts[id]) {
-      const { localPeriod } = await getLocalPeriodReceipts(id);
-      setLocalReceipts(m => ({ ...m, [id]: localPeriod.receipts }));
-    }
+    if (!localReceipts[id]) await loadLocalReceipts(id);
+  };
+
+  // ── Add / Remove receipts ──────────────────────────────────────────────────
+
+  const handleAddToTrip = async (tripId: number, receipt: ServerReceipt) => {
+    await assignReceipt(receipt.id, 'trip', tripId);
+    setSelectorTripId(null);
+    await Promise.all([loadTripReceipts(tripId), loadAll()]);
+  };
+
+  const handleRemoveFromTrip = async (tripId: number, receiptId: number) => {
+    await assignReceipt(receiptId, 'unassigned');
+    await Promise.all([loadTripReceipts(tripId), loadAll()]);
+  };
+
+  const handleAddToLocal = async (localId: number, receipt: ServerReceipt) => {
+    await assignReceipt(receipt.id, 'local', localId);
+    setSelectorLocalId(null);
+    await Promise.all([loadLocalReceipts(localId), loadAll()]);
+  };
+
+  const handleRemoveFromLocal = async (localId: number, receiptId: number) => {
+    await assignReceipt(receiptId, 'unassigned');
+    await Promise.all([loadLocalReceipts(localId), loadAll()]);
   };
 
   // ── Trip CRUD ───────────────────────────────────────────────────────────────
@@ -141,7 +266,6 @@ export default function TripsPanel() {
       }
       setShowTripForm(false);
       setEditingTripId(null);
-      // Invalidate receipt cache for edited trip
       if (editingTripId !== null) {
         setTripReceipts(m => { const n = { ...m }; delete n[editingTripId]; return n; });
       }
@@ -244,7 +368,6 @@ export default function TripsPanel() {
             <button onClick={openNewTrip} className="btn-primary text-sm">+ New Trip</button>
           </div>
 
-          {/* Trip form */}
           {showTripForm && (
             <div className="card p-5 space-y-3 border border-primary-200">
               <h3 className="font-semibold text-gray-800 text-sm">{editingTripId ? 'Edit Trip' : 'New Trip'}</h3>
@@ -260,21 +383,11 @@ export default function TripsPanel() {
               <div className="flex gap-3">
                 <div className="flex-1">
                   <label className="block text-xs font-medium text-gray-600 mb-1">Date From</label>
-                  <input
-                    type="date"
-                    className="input"
-                    value={tripForm.dateFrom}
-                    onChange={e => setTripForm(f => ({ ...f, dateFrom: e.target.value }))}
-                  />
+                  <input type="date" className="input" value={tripForm.dateFrom} onChange={e => setTripForm(f => ({ ...f, dateFrom: e.target.value }))} />
                 </div>
                 <div className="flex-1">
                   <label className="block text-xs font-medium text-gray-600 mb-1">Date To</label>
-                  <input
-                    type="date"
-                    className="input"
-                    value={tripForm.dateTo}
-                    onChange={e => setTripForm(f => ({ ...f, dateTo: e.target.value }))}
-                  />
+                  <input type="date" className="input" value={tripForm.dateTo} onChange={e => setTripForm(f => ({ ...f, dateTo: e.target.value }))} />
                 </div>
               </div>
               {tripError && <p className="text-sm text-red-600">{tripError}</p>}
@@ -310,47 +423,39 @@ export default function TripsPanel() {
                   </div>
                 </button>
                 <div className="flex gap-1 shrink-0">
-                  <button
-                    onClick={() => openEditTrip(t)}
-                    className="p-1.5 text-gray-400 hover:text-primary-700 hover:bg-gray-100 rounded transition-colors text-xs"
-                    title="Edit"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    onClick={() => setDeletingTripId(t.id)}
-                    className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors text-xs"
-                    title="Delete"
-                  >
-                    Delete
-                  </button>
+                  <button onClick={() => openEditTrip(t)} className="p-1.5 text-gray-400 hover:text-primary-700 hover:bg-gray-100 rounded transition-colors text-xs">Edit</button>
+                  <button onClick={() => setDeletingTripId(t.id)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors text-xs">Delete</button>
                 </div>
               </div>
 
               {expandedTrip === t.id && (
                 <div className="px-4 pb-4 border-t border-gray-100">
-                  <ReceiptMiniList receipts={tripReceipts[t.id] || []} />
+                  <ReceiptMiniList
+                    receipts={tripReceipts[t.id] || []}
+                    onRemove={(rid) => handleRemoveFromTrip(t.id, rid)}
+                  />
+                  {selectorTripId === t.id ? (
+                    <ReceiptSelector
+                      excludeIds={new Set((tripReceipts[t.id] || []).map(r => r.id))}
+                      onAdd={(r) => handleAddToTrip(t.id, r)}
+                      onClose={() => setSelectorTripId(null)}
+                    />
+                  ) : (
+                    <button
+                      onClick={() => setSelectorTripId(t.id)}
+                      className="mt-3 text-xs text-primary-700 hover:text-primary-900 font-medium hover:underline"
+                    >
+                      + Add Receipt
+                    </button>
+                  )}
                 </div>
               )}
 
-              {/* Delete confirmation */}
               {deletingTripId === t.id && (
                 <div className="px-4 py-3 bg-red-50 border-t border-red-100 flex items-center gap-3">
-                  <p className="text-sm text-red-700 flex-1">
-                    Delete "{t.description}"? Receipts will be unassigned.
-                  </p>
-                  <button
-                    onClick={() => confirmDeleteTrip(t.id)}
-                    className="text-sm px-3 py-1 bg-red-600 text-white rounded hover:bg-red-700 transition-colors"
-                  >
-                    Delete
-                  </button>
-                  <button
-                    onClick={() => setDeletingTripId(null)}
-                    className="text-sm px-3 py-1 btn-secondary"
-                  >
-                    Cancel
-                  </button>
+                  <p className="text-sm text-red-700 flex-1">Delete "{t.description}"? Receipts will be unassigned.</p>
+                  <button onClick={() => confirmDeleteTrip(t.id)} className="text-sm px-3 py-1 bg-red-600 text-white rounded hover:bg-red-700 transition-colors">Delete</button>
+                  <button onClick={() => setDeletingTripId(null)} className="text-sm px-3 py-1 btn-secondary">Cancel</button>
                 </div>
               )}
             </div>
@@ -365,7 +470,6 @@ export default function TripsPanel() {
             <button onClick={openNewLocal} className="btn-primary text-sm">+ New Local Period</button>
           </div>
 
-          {/* Local form */}
           {showLocalForm && (
             <div className="card p-5 space-y-3 border border-primary-200">
               <h3 className="font-semibold text-gray-800 text-sm">{editingLocalId ? 'Edit Local Period' : 'New Local Period'}</h3>
@@ -380,11 +484,7 @@ export default function TripsPanel() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Period Type</label>
-                <select
-                  className="input"
-                  value={localForm.periodType}
-                  onChange={e => setLocalForm(f => ({ ...f, periodType: e.target.value }))}
-                >
+                <select className="input" value={localForm.periodType} onChange={e => setLocalForm(f => ({ ...f, periodType: e.target.value }))}>
                   <option value="monthly">Monthly</option>
                   <option value="quarterly">Quarterly</option>
                   <option value="yearly">Yearly</option>
@@ -394,21 +494,11 @@ export default function TripsPanel() {
               <div className="flex gap-3">
                 <div className="flex-1">
                   <label className="block text-xs font-medium text-gray-600 mb-1">Date From</label>
-                  <input
-                    type="date"
-                    className="input"
-                    value={localForm.dateFrom}
-                    onChange={e => setLocalForm(f => ({ ...f, dateFrom: e.target.value }))}
-                  />
+                  <input type="date" className="input" value={localForm.dateFrom} onChange={e => setLocalForm(f => ({ ...f, dateFrom: e.target.value }))} />
                 </div>
                 <div className="flex-1">
                   <label className="block text-xs font-medium text-gray-600 mb-1">Date To</label>
-                  <input
-                    type="date"
-                    className="input"
-                    value={localForm.dateTo}
-                    onChange={e => setLocalForm(f => ({ ...f, dateTo: e.target.value }))}
-                  />
+                  <input type="date" className="input" value={localForm.dateTo} onChange={e => setLocalForm(f => ({ ...f, dateTo: e.target.value }))} />
                 </div>
               </div>
               {localError && <p className="text-sm text-red-600">{localError}</p>}
@@ -444,47 +534,39 @@ export default function TripsPanel() {
                   </div>
                 </button>
                 <div className="flex gap-1 shrink-0">
-                  <button
-                    onClick={() => openEditLocal(lp)}
-                    className="p-1.5 text-gray-400 hover:text-primary-700 hover:bg-gray-100 rounded transition-colors text-xs"
-                    title="Edit"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    onClick={() => setDeletingLocalId(lp.id)}
-                    className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors text-xs"
-                    title="Delete"
-                  >
-                    Delete
-                  </button>
+                  <button onClick={() => openEditLocal(lp)} className="p-1.5 text-gray-400 hover:text-primary-700 hover:bg-gray-100 rounded transition-colors text-xs">Edit</button>
+                  <button onClick={() => setDeletingLocalId(lp.id)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors text-xs">Delete</button>
                 </div>
               </div>
 
               {expandedLocal === lp.id && (
                 <div className="px-4 pb-4 border-t border-gray-100">
-                  <ReceiptMiniList receipts={localReceipts[lp.id] || []} />
+                  <ReceiptMiniList
+                    receipts={localReceipts[lp.id] || []}
+                    onRemove={(rid) => handleRemoveFromLocal(lp.id, rid)}
+                  />
+                  {selectorLocalId === lp.id ? (
+                    <ReceiptSelector
+                      excludeIds={new Set((localReceipts[lp.id] || []).map(r => r.id))}
+                      onAdd={(r) => handleAddToLocal(lp.id, r)}
+                      onClose={() => setSelectorLocalId(null)}
+                    />
+                  ) : (
+                    <button
+                      onClick={() => setSelectorLocalId(lp.id)}
+                      className="mt-3 text-xs text-primary-700 hover:text-primary-900 font-medium hover:underline"
+                    >
+                      + Add Receipt
+                    </button>
+                  )}
                 </div>
               )}
 
-              {/* Delete confirmation */}
               {deletingLocalId === lp.id && (
                 <div className="px-4 py-3 bg-red-50 border-t border-red-100 flex items-center gap-3">
-                  <p className="text-sm text-red-700 flex-1">
-                    Delete "{lp.description}"? Receipts will be unassigned.
-                  </p>
-                  <button
-                    onClick={() => confirmDeleteLocal(lp.id)}
-                    className="text-sm px-3 py-1 bg-red-600 text-white rounded hover:bg-red-700 transition-colors"
-                  >
-                    Delete
-                  </button>
-                  <button
-                    onClick={() => setDeletingLocalId(null)}
-                    className="text-sm px-3 py-1 btn-secondary"
-                  >
-                    Cancel
-                  </button>
+                  <p className="text-sm text-red-700 flex-1">Delete "{lp.description}"? Receipts will be unassigned.</p>
+                  <button onClick={() => confirmDeleteLocal(lp.id)} className="text-sm px-3 py-1 bg-red-600 text-white rounded hover:bg-red-700 transition-colors">Delete</button>
+                  <button onClick={() => setDeletingLocalId(null)} className="text-sm px-3 py-1 btn-secondary">Cancel</button>
                 </div>
               )}
             </div>
