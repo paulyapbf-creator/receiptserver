@@ -348,7 +348,7 @@ export default function App() {
               </div>
             )}
 
-            {tab === 'trips' && <TripsPanel />}
+            {tab === 'trips' && <TripsPanel onRefresh={loadData} />}
 
             {tab === 'stats' && stats && (
               <StatsPanel stats={stats} />

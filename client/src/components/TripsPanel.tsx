@@ -204,7 +204,7 @@ type LocalForm = { description: string; periodType: string; dateFrom: string; da
 const EMPTY_TRIP: TripForm = { description: '', dateFrom: '', dateTo: '' };
 const EMPTY_LOCAL: LocalForm = { description: '', periodType: 'monthly', dateFrom: '', dateTo: '' };
 
-export default function TripsPanel() {
+export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
   const [trips, setTrips]           = useState<ServerTrip[]>([]);
   const [locals, setLocals]         = useState<ServerLocalPeriod[]>([]);
   const [loading, setLoading]       = useState(true);
@@ -273,6 +273,7 @@ export default function TripsPanel() {
     ]);
     setEditorTripId(null);
     await Promise.all([loadTripReceipts(tripId), loadAll()]);
+    onRefresh?.();
   };
 
   const handleSaveLocalReceipts = async (localId: number, toAssign: number[], toUnassign: number[]) => {
@@ -282,6 +283,7 @@ export default function TripsPanel() {
     ]);
     setEditorLocalId(null);
     await Promise.all([loadLocalReceipts(localId), loadAll()]);
+    onRefresh?.();
   };
 
   // ── Trip CRUD ───────────────────────────────────────────────────────────────

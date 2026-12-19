@@ -10,7 +10,7 @@ interface Props {
 }
 
 function formatCurrency(n: number, currency = 'MYR') {
-  return `${currency} ${n.toFixed(2)}`;
+  return `${currency} ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function formatDate(iso: string) {
@@ -228,7 +228,7 @@ export default function ReceiptDetail({ receipt, onClose, onDeleted, onUpdated }
                         : 'bg-white text-gray-600 border-gray-300 hover:border-primary-400'
                     }`}
                   >
-                    {t === 'unassigned' ? 'None' : t === 'trip' ? 'Trip' : 'Local Period'}
+                    {t === 'unassigned' ? 'None' : t === 'trip' ? 'Oversea' : 'Local'}
                   </button>
                 ))}
               </div>
