@@ -46,6 +46,14 @@ export async function getLocalPeriodReceipts(id: number): Promise<{ localPeriod:
   return apiFetch(`/local-periods/${id}/receipts`);
 }
 
+export async function assignReceipt(id: number, type: 'trip' | 'local' | 'unassigned', refId?: number): Promise<{ receipt: ServerReceipt }> {
+  return apiFetch(`/receipts/${id}/assign`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type, refId }),
+  });
+}
+
 export async function deleteReceipt(id: number): Promise<void> {
   await apiFetch(`/receipts/${id}`, { method: 'DELETE' });
 }

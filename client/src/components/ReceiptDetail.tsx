@@ -1,11 +1,12 @@
-import { useState } from 'react';
-import type { ServerReceipt } from '../types';
-import { deleteReceipt } from '../api';
+import { useState, useEffect } from 'react';
+import type { ServerReceipt, ServerTrip, ServerLocalPeriod } from '../types';
+import { deleteReceipt, assignReceipt, getTrips, getLocalPeriods } from '../api';
 
 interface Props {
   receipt: ServerReceipt;
   onClose: () => void;
   onDeleted: (id: number) => void;
+  onUpdated: (receipt: ServerReceipt) => void;
 }
 
 function formatCurrency(n: number, currency = 'MYR') {
@@ -29,14 +30,60 @@ const STATUS_COLORS: Record<string, string> = {
   unassigned:  'bg-gray-100 text-gray-600',
 };
 
-export default function ReceiptDetail({ receipt, onClose, onDeleted }: Props) {
-  const [showOcr, setShowOcr] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+export default function ReceiptDetail({ receipt, onClose, onDeleted, onUpdated }: Props) {
+  const [showOcr, setShowOcr]           = useState(false);
+  const [deleting, setDeleting]         = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [imgError, setImgError] = useState(false);
-  const [lightbox, setLightbox] = useState(false);
+  const [imgError, setImgError]         = useState(false);
+  const [lightbox, setLightbox]         = useState(false);
+
+  // Assignment editor
+  const [editing, setEditing]           = useState(false);
+  const [assignType, setAssignType]     = useState<'trip' | 'local' | 'unassigned'>(
+    (receipt.status as 'trip' | 'local' | 'unassigned') || 'unassigned'
+  );
+  const [assignRefId, setAssignRefId]   = useState<number | ''>(
+    receipt.tripId ?? receipt.localId ?? ''
+  );
+  const [trips, setTrips]               = useState<ServerTrip[]>([]);
+  const [locals, setLocals]             = useState<ServerLocalPeriod[]>([]);
+  const [saving, setSaving]             = useState(false);
+  const [assignError, setAssignError]   = useState('');
 
   const imgUrl = receipt.cloudinaryUrl || receipt.imageUri || '';
+
+  useEffect(() => {
+    if (editing && trips.length === 0 && locals.length === 0) {
+      Promise.all([getTrips(), getLocalPeriods()])
+        .then(([t, l]) => { setTrips(t.trips); setLocals(l.localPeriods); });
+    }
+  }, [editing]);
+
+  // Reset editor state when receipt changes
+  useEffect(() => {
+    setAssignType((receipt.status as 'trip' | 'local' | 'unassigned') || 'unassigned');
+    setAssignRefId(receipt.tripId ?? receipt.localId ?? '');
+    setEditing(false);
+    setAssignError('');
+  }, [receipt.id]);
+
+  const handleSaveAssign = async () => {
+    if ((assignType === 'trip' || assignType === 'local') && !assignRefId) {
+      setAssignError('Please select a destination.');
+      return;
+    }
+    setSaving(true);
+    setAssignError('');
+    try {
+      const { receipt: updated } = await assignReceipt(receipt.id, assignType, assignRefId || undefined);
+      onUpdated(updated);
+      setEditing(false);
+    } catch (e: unknown) {
+      setAssignError(e instanceof Error ? e.message : 'Failed to save');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleDelete = async () => {
     if (!confirmDelete) { setConfirmDelete(true); return; }
@@ -127,17 +174,6 @@ export default function ReceiptDetail({ receipt, onClose, onDeleted }: Props) {
             <dt className="text-gray-500 font-medium">Currency</dt>
             <dd className="text-gray-900 font-mono">{receipt.currency || 'MYR'}</dd>
           </div>
-          {assignment && (
-            <div className="flex justify-between py-1.5 border-b border-gray-100">
-              <dt className="text-gray-500 font-medium">{status === 'trip' ? 'Trip' : 'Period'}</dt>
-              <dd className="text-gray-900 text-right max-w-[60%]">
-                {assignment.description}
-                {(assignment.dateFrom || assignment.dateTo) && (
-                  <span className="block text-xs text-gray-400">{assignment.dateFrom} – {assignment.dateTo}</span>
-                )}
-              </dd>
-            </div>
-          )}
           <div className="flex justify-between py-1.5 border-b border-gray-100">
             <dt className="text-gray-500 font-medium">Synced At</dt>
             <dd className="text-gray-500 text-xs text-right">{formatDateTime(receipt.syncedAt)}</dd>
@@ -153,6 +189,93 @@ export default function ReceiptDetail({ receipt, onClose, onDeleted }: Props) {
             <dd className="text-gray-400 text-xs font-mono">#{receipt.sourceId}</dd>
           </div>
         </dl>
+
+        {/* Assignment section */}
+        <div className="border border-gray-200 rounded-lg overflow-hidden">
+          <div className="flex items-center justify-between px-3 py-2 bg-gray-50 border-b border-gray-200">
+            <span className="text-xs font-semibold text-gray-600 uppercase tracking-wider">Assignment</span>
+            {!editing && (
+              <button onClick={() => setEditing(true)} className="text-xs text-blue-600 hover:text-blue-800 font-medium">
+                Edit
+              </button>
+            )}
+          </div>
+
+          {!editing ? (
+            <div className="px-3 py-3">
+              {assignment ? (
+                <div>
+                  <p className="text-sm font-medium text-gray-800">{assignment.description}</p>
+                  {(assignment.dateFrom || assignment.dateTo) && (
+                    <p className="text-xs text-gray-400 mt-0.5">{formatDate(assignment.dateFrom)} – {formatDate(assignment.dateTo)}</p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-gray-400">Unassigned</p>
+              )}
+            </div>
+          ) : (
+            <div className="px-3 py-3 space-y-3">
+              {/* Type selector */}
+              <div className="flex gap-2">
+                {(['unassigned', 'trip', 'local'] as const).map(t => (
+                  <button
+                    key={t}
+                    onClick={() => { setAssignType(t); setAssignRefId(''); }}
+                    className={`flex-1 py-1.5 rounded text-xs font-medium border transition-colors ${
+                      assignType === t
+                        ? 'bg-primary-700 text-white border-primary-700'
+                        : 'bg-white text-gray-600 border-gray-300 hover:border-primary-400'
+                    }`}
+                  >
+                    {t === 'unassigned' ? 'None' : t === 'trip' ? 'Trip' : 'Local Period'}
+                  </button>
+                ))}
+              </div>
+
+              {/* Destination selector */}
+              {assignType === 'trip' && (
+                <select
+                  className="input text-sm"
+                  value={assignRefId}
+                  onChange={e => setAssignRefId(e.target.value ? Number(e.target.value) : '')}
+                >
+                  <option value="">— Select a trip —</option>
+                  {trips.map(t => (
+                    <option key={t.id} value={t.id}>
+                      {t.description}{t.dateFrom ? ` (${formatDate(t.dateFrom)} – ${formatDate(t.dateTo)})` : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {assignType === 'local' && (
+                <select
+                  className="input text-sm"
+                  value={assignRefId}
+                  onChange={e => setAssignRefId(e.target.value ? Number(e.target.value) : '')}
+                >
+                  <option value="">— Select a period —</option>
+                  {locals.map(l => (
+                    <option key={l.id} value={l.id}>
+                      {l.description}{l.dateFrom ? ` (${formatDate(l.dateFrom)} – ${formatDate(l.dateTo)})` : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {assignError && <p className="text-xs text-red-600">{assignError}</p>}
+
+              <div className="flex gap-2">
+                <button onClick={handleSaveAssign} disabled={saving} className="btn-primary text-xs flex-1">
+                  {saving ? 'Saving…' : 'Save'}
+                </button>
+                <button onClick={() => { setEditing(false); setAssignError(''); }} className="btn-secondary text-xs">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* OCR Text */}
         {receipt.rawOcrText && (

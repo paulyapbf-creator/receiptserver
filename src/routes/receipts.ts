@@ -189,6 +189,34 @@ router.get('/:id', async (req: Request, res: Response) => {
   res.json(receipt);
 });
 
+// ─── PATCH /api/receipts/:id/assign ──────────────────────────────────────────
+router.patch('/:id/assign', async (req: Request, res: Response) => {
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) { res.status(400).json({ error: 'Invalid ID' }); return; }
+
+  const { type, refId } = req.body as { type: 'trip' | 'local' | 'unassigned'; refId?: number };
+
+  if (!['trip', 'local', 'unassigned'].includes(type)) {
+    res.status(400).json({ error: 'type must be trip, local, or unassigned' });
+    return;
+  }
+
+  const data: Record<string, unknown> = { status: type, tripId: null, localId: null };
+  if (type === 'trip'  && refId) data.tripId  = refId;
+  if (type === 'local' && refId) data.localId = refId;
+
+  try {
+    const receipt = await prisma.receipt.update({
+      where: { id },
+      data,
+      include: { trip: true, localPeriod: true },
+    });
+    res.json({ receipt });
+  } catch {
+    res.status(404).json({ error: 'Receipt not found' });
+  }
+});
+
 // ─── DELETE /api/receipts/:id ─────────────────────────────────────────────────
 router.delete('/:id', async (req: Request, res: Response) => {
   const id = parseInt(req.params.id);

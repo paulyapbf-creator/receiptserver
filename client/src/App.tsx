@@ -224,6 +224,12 @@ export default function App() {
     getStats().then(setStats);
   };
 
+  const handleUpdated = (updated: ServerReceipt) => {
+    setReceipts(prev => prev.map(r => r.id === updated.id ? updated : r));
+    setSelected(updated);
+    getStats().then(setStats);
+  };
+
   const TABS: { key: Tab; label: string; icon: string }[] = [
     { key: 'receipts', label: 'Receipts',   icon: '🧾' },
     { key: 'trips',    label: 'Trips',      icon: '✈️' },
@@ -335,6 +341,7 @@ export default function App() {
                       receipt={selected}
                       onClose={() => setSelected(null)}
                       onDeleted={handleDeleted}
+                      onUpdated={handleUpdated}
                     />
                   </div>
                 )}
