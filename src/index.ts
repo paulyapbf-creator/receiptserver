@@ -42,14 +42,12 @@ const dataDir = process.env.DATA_DIR
   : path.join(__dirname, '..', 'data');
 app.use('/downloads', express.static(path.join(dataDir, 'downloads')));
 
-// ─── Serve React frontend in production ───────────────────────────────────────
+// ─── Serve React frontend ─────────────────────────────────────────────────────
 const clientDist = path.join(__dirname, '..', 'client', 'dist');
-if (process.env.NODE_ENV === 'production') {
-  app.use(express.static(clientDist));
-  app.get('*', (_req, res) => {
-    res.sendFile(path.join(clientDist, 'index.html'));
-  });
-}
+app.use(express.static(clientDist));
+app.get('*', (_req, res) => {
+  res.sendFile(path.join(clientDist, 'index.html'));
+});
 
 app.listen(PORT, () => {
   console.log(`ScanReceipt server running on http://localhost:${PORT}`);
