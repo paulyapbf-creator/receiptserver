@@ -40,4 +40,44 @@ router.get('/:id/receipts', async (req: Request, res: Response) => {
   res.json({ localPeriod: { ...period, totals } });
 });
 
+// ─── POST /api/local-periods ──────────────────────────────────────────────────
+router.post('/', async (req: Request, res: Response) => {
+  const { description, periodType, dateFrom, dateTo } = req.body;
+  if (!description) { res.status(400).json({ error: 'description is required' }); return; }
+  const period = await prisma.localPeriod.create({
+    data: { sourceId: 0, description, periodType: periodType || 'monthly', dateFrom: dateFrom || '', dateTo: dateTo || '', syncedAt: '' },
+  });
+  res.json({ localPeriod: period });
+});
+
+// ─── PATCH /api/local-periods/:id ────────────────────────────────────────────
+router.patch('/:id', async (req: Request, res: Response) => {
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) { res.status(400).json({ error: 'Invalid ID' }); return; }
+  const { description, periodType, dateFrom, dateTo } = req.body;
+  try {
+    const period = await prisma.localPeriod.update({
+      where: { id },
+      data: {
+        ...(description !== undefined && { description }),
+        ...(periodType  !== undefined && { periodType }),
+        ...(dateFrom    !== undefined && { dateFrom }),
+        ...(dateTo      !== undefined && { dateTo }),
+      },
+    });
+    res.json({ localPeriod: period });
+  } catch { res.status(404).json({ error: 'Local period not found' }); }
+});
+
+// ─── DELETE /api/local-periods/:id ───────────────────────────────────────────
+router.delete('/:id', async (req: Request, res: Response) => {
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) { res.status(400).json({ error: 'Invalid ID' }); return; }
+  try {
+    await prisma.receipt.updateMany({ where: { localId: id }, data: { localId: null, status: 'unassigned' } });
+    await prisma.localPeriod.delete({ where: { id } });
+    res.json({ success: true });
+  } catch { res.status(404).json({ error: 'Local period not found' }); }
+});
+
 export default router;

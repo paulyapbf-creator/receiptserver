@@ -38,12 +38,36 @@ export async function getTripReceipts(id: number): Promise<{ trip: ServerTrip & 
   return apiFetch(`/trips/${id}/receipts`);
 }
 
+export async function createTrip(data: { description: string; dateFrom: string; dateTo: string }): Promise<{ trip: ServerTrip }> {
+  return apiFetch('/trips', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+}
+
+export async function updateTrip(id: number, data: { description: string; dateFrom: string; dateTo: string }): Promise<{ trip: ServerTrip }> {
+  return apiFetch(`/trips/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+}
+
+export async function deleteTrip(id: number): Promise<void> {
+  await apiFetch(`/trips/${id}`, { method: 'DELETE' });
+}
+
 export async function getLocalPeriods(): Promise<{ localPeriods: ServerLocalPeriod[] }> {
   return apiFetch('/local-periods');
 }
 
 export async function getLocalPeriodReceipts(id: number): Promise<{ localPeriod: ServerLocalPeriod & { receipts: ServerReceipt[] } }> {
   return apiFetch(`/local-periods/${id}/receipts`);
+}
+
+export async function createLocalPeriod(data: { description: string; periodType: string; dateFrom: string; dateTo: string }): Promise<{ localPeriod: ServerLocalPeriod }> {
+  return apiFetch('/local-periods', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+}
+
+export async function updateLocalPeriod(id: number, data: { description: string; periodType: string; dateFrom: string; dateTo: string }): Promise<{ localPeriod: ServerLocalPeriod }> {
+  return apiFetch(`/local-periods/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+}
+
+export async function deleteLocalPeriod(id: number): Promise<void> {
+  await apiFetch(`/local-periods/${id}`, { method: 'DELETE' });
 }
 
 export async function assignReceipt(id: number, type: 'trip' | 'local' | 'unassigned', refId?: number): Promise<{ receipt: ServerReceipt }> {

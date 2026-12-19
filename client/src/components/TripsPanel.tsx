@@ -1,5 +1,9 @@
-import { useState, useEffect } from 'react';
-import { getTrips, getLocalPeriods, getTripReceipts, getLocalPeriodReceipts } from '../api';
+import { useState, useEffect, useCallback } from 'react';
+import {
+  getTrips, getLocalPeriods, getTripReceipts, getLocalPeriodReceipts,
+  createTrip, updateTrip, deleteTrip,
+  createLocalPeriod, updateLocalPeriod, deleteLocalPeriod,
+} from '../api';
 import type { ServerTrip, ServerLocalPeriod, ServerReceipt } from '../types';
 
 function formatDate(iso: string) {
@@ -50,6 +54,12 @@ function ReceiptMiniList({ receipts }: { receipts: ServerReceipt[] }) {
   );
 }
 
+type TripForm = { description: string; dateFrom: string; dateTo: string };
+type LocalForm = { description: string; periodType: string; dateFrom: string; dateTo: string };
+
+const EMPTY_TRIP: TripForm = { description: '', dateFrom: '', dateTo: '' };
+const EMPTY_LOCAL: LocalForm = { description: '', periodType: 'monthly', dateFrom: '', dateTo: '' };
+
 export default function TripsPanel() {
   const [trips, setTrips]           = useState<ServerTrip[]>([]);
   const [locals, setLocals]         = useState<ServerLocalPeriod[]>([]);
@@ -60,11 +70,29 @@ export default function TripsPanel() {
   const [localReceipts, setLocalReceipts] = useState<Record<number, ServerReceipt[]>>({});
   const [activeSection, setActiveSection] = useState<'trips' | 'local'>('trips');
 
-  useEffect(() => {
-    Promise.all([getTrips(), getLocalPeriods()])
+  // Trip form state
+  const [tripForm, setTripForm]       = useState<TripForm>(EMPTY_TRIP);
+  const [editingTripId, setEditingTripId] = useState<number | null>(null);
+  const [showTripForm, setShowTripForm]   = useState(false);
+  const [tripSaving, setTripSaving]       = useState(false);
+  const [tripError, setTripError]         = useState('');
+  const [deletingTripId, setDeletingTripId] = useState<number | null>(null);
+
+  // Local form state
+  const [localForm, setLocalForm]       = useState<LocalForm>(EMPTY_LOCAL);
+  const [editingLocalId, setEditingLocalId] = useState<number | null>(null);
+  const [showLocalForm, setShowLocalForm]   = useState(false);
+  const [localSaving, setLocalSaving]       = useState(false);
+  const [localError, setLocalError]         = useState('');
+  const [deletingLocalId, setDeletingLocalId] = useState<number | null>(null);
+
+  const loadAll = useCallback(() => {
+    return Promise.all([getTrips(), getLocalPeriods()])
       .then(([t, l]) => { setTrips(t.trips); setLocals(l.localPeriods); })
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => { loadAll(); }, [loadAll]);
 
   const toggleTrip = async (id: number) => {
     if (expandedTrip === id) { setExpandedTrip(null); return; }
@@ -81,6 +109,111 @@ export default function TripsPanel() {
     if (!localReceipts[id]) {
       const { localPeriod } = await getLocalPeriodReceipts(id);
       setLocalReceipts(m => ({ ...m, [id]: localPeriod.receipts }));
+    }
+  };
+
+  // ── Trip CRUD ───────────────────────────────────────────────────────────────
+
+  const openNewTrip = () => {
+    setEditingTripId(null);
+    setTripForm(EMPTY_TRIP);
+    setTripError('');
+    setShowTripForm(true);
+  };
+
+  const openEditTrip = (t: ServerTrip) => {
+    setEditingTripId(t.id);
+    setTripForm({ description: t.description, dateFrom: t.dateFrom, dateTo: t.dateTo });
+    setTripError('');
+    setShowTripForm(true);
+  };
+
+  const cancelTripForm = () => { setShowTripForm(false); setEditingTripId(null); setTripError(''); };
+
+  const saveTripForm = async () => {
+    if (!tripForm.description.trim()) { setTripError('Description is required'); return; }
+    setTripSaving(true); setTripError('');
+    try {
+      if (editingTripId !== null) {
+        await updateTrip(editingTripId, tripForm);
+      } else {
+        await createTrip(tripForm);
+      }
+      setShowTripForm(false);
+      setEditingTripId(null);
+      // Invalidate receipt cache for edited trip
+      if (editingTripId !== null) {
+        setTripReceipts(m => { const n = { ...m }; delete n[editingTripId]; return n; });
+      }
+      await loadAll();
+    } catch (e: unknown) {
+      setTripError(e instanceof Error ? e.message : 'Save failed');
+    } finally {
+      setTripSaving(false);
+    }
+  };
+
+  const confirmDeleteTrip = async (id: number) => {
+    try {
+      await deleteTrip(id);
+      setDeletingTripId(null);
+      setTripReceipts(m => { const n = { ...m }; delete n[id]; return n; });
+      if (expandedTrip === id) setExpandedTrip(null);
+      await loadAll();
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : 'Delete failed');
+    }
+  };
+
+  // ── Local Period CRUD ───────────────────────────────────────────────────────
+
+  const openNewLocal = () => {
+    setEditingLocalId(null);
+    setLocalForm(EMPTY_LOCAL);
+    setLocalError('');
+    setShowLocalForm(true);
+  };
+
+  const openEditLocal = (lp: ServerLocalPeriod) => {
+    setEditingLocalId(lp.id);
+    setLocalForm({ description: lp.description, periodType: lp.periodType, dateFrom: lp.dateFrom, dateTo: lp.dateTo });
+    setLocalError('');
+    setShowLocalForm(true);
+  };
+
+  const cancelLocalForm = () => { setShowLocalForm(false); setEditingLocalId(null); setLocalError(''); };
+
+  const saveLocalForm = async () => {
+    if (!localForm.description.trim()) { setLocalError('Description is required'); return; }
+    setLocalSaving(true); setLocalError('');
+    try {
+      if (editingLocalId !== null) {
+        await updateLocalPeriod(editingLocalId, localForm);
+      } else {
+        await createLocalPeriod(localForm);
+      }
+      setShowLocalForm(false);
+      setEditingLocalId(null);
+      if (editingLocalId !== null) {
+        setLocalReceipts(m => { const n = { ...m }; delete n[editingLocalId]; return n; });
+      }
+      await loadAll();
+    } catch (e: unknown) {
+      setLocalError(e instanceof Error ? e.message : 'Save failed');
+    } finally {
+      setLocalSaving(false);
+    }
+  };
+
+  const confirmDeleteLocal = async (id: number) => {
+    try {
+      await deleteLocalPeriod(id);
+      setDeletingLocalId(null);
+      setLocalReceipts(m => { const n = { ...m }; delete n[id]; return n; });
+      if (expandedLocal === id) setExpandedLocal(null);
+      await loadAll();
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : 'Delete failed');
     }
   };
 
@@ -104,27 +237,120 @@ export default function TripsPanel() {
         </button>
       </div>
 
+      {/* ── Trips section ─────────────────────────────────────────────────── */}
       {activeSection === 'trips' && (
         <div className="space-y-3">
-          {trips.length === 0 && <div className="card p-8 text-center text-gray-400">No trips synced yet.</div>}
+          <div className="flex justify-end">
+            <button onClick={openNewTrip} className="btn-primary text-sm">+ New Trip</button>
+          </div>
+
+          {/* Trip form */}
+          {showTripForm && (
+            <div className="card p-5 space-y-3 border border-primary-200">
+              <h3 className="font-semibold text-gray-800 text-sm">{editingTripId ? 'Edit Trip' : 'New Trip'}</h3>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Description *</label>
+                <input
+                  className="input"
+                  value={tripForm.description}
+                  onChange={e => setTripForm(f => ({ ...f, description: e.target.value }))}
+                  placeholder="e.g. Business trip to Singapore"
+                />
+              </div>
+              <div className="flex gap-3">
+                <div className="flex-1">
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Date From</label>
+                  <input
+                    type="date"
+                    className="input"
+                    value={tripForm.dateFrom}
+                    onChange={e => setTripForm(f => ({ ...f, dateFrom: e.target.value }))}
+                  />
+                </div>
+                <div className="flex-1">
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Date To</label>
+                  <input
+                    type="date"
+                    className="input"
+                    value={tripForm.dateTo}
+                    onChange={e => setTripForm(f => ({ ...f, dateTo: e.target.value }))}
+                  />
+                </div>
+              </div>
+              {tripError && <p className="text-sm text-red-600">{tripError}</p>}
+              <div className="flex gap-2 pt-1">
+                <button onClick={saveTripForm} disabled={tripSaving} className="btn-primary text-sm">
+                  {tripSaving ? 'Saving...' : editingTripId ? 'Update Trip' : 'Create Trip'}
+                </button>
+                <button onClick={cancelTripForm} className="btn-secondary text-sm">Cancel</button>
+              </div>
+            </div>
+          )}
+
+          {trips.length === 0 && !showTripForm && (
+            <div className="card p-8 text-center text-gray-400">No trips yet. Create one above.</div>
+          )}
+
           {trips.map(t => (
             <div key={t.id} className="card overflow-hidden">
-              <button
-                className="w-full px-4 py-3 flex items-center justify-between hover:bg-gray-50 transition-colors text-left"
-                onClick={() => toggleTrip(t.id)}
-              >
-                <div>
-                  <p className="font-semibold text-gray-900">{t.description}</p>
-                  <p className="text-xs text-gray-400 mt-0.5">{formatDate(t.dateFrom)} – {formatDate(t.dateTo)} · {t.receiptCount} receipts</p>
+              <div className="px-4 py-3 flex items-center gap-2">
+                <button
+                  className="flex-1 flex items-center justify-between hover:bg-gray-50 transition-colors text-left min-w-0"
+                  onClick={() => toggleTrip(t.id)}
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-gray-900 truncate">{t.description}</p>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      {formatDate(t.dateFrom)} – {formatDate(t.dateTo)} · {t.receiptCount} receipt{t.receiptCount !== 1 ? 's' : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-4 shrink-0 ml-4">
+                    <TotalsDisplay totals={t.totals} />
+                    <span className="text-gray-400">{expandedTrip === t.id ? '▲' : '▼'}</span>
+                  </div>
+                </button>
+                <div className="flex gap-1 shrink-0">
+                  <button
+                    onClick={() => openEditTrip(t)}
+                    className="p-1.5 text-gray-400 hover:text-primary-700 hover:bg-gray-100 rounded transition-colors text-xs"
+                    title="Edit"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    onClick={() => setDeletingTripId(t.id)}
+                    className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors text-xs"
+                    title="Delete"
+                  >
+                    Delete
+                  </button>
                 </div>
-                <div className="flex items-center gap-4">
-                  <TotalsDisplay totals={t.totals} />
-                  <span className="text-gray-400">{expandedTrip === t.id ? '▲' : '▼'}</span>
-                </div>
-              </button>
+              </div>
+
               {expandedTrip === t.id && (
                 <div className="px-4 pb-4 border-t border-gray-100">
                   <ReceiptMiniList receipts={tripReceipts[t.id] || []} />
+                </div>
+              )}
+
+              {/* Delete confirmation */}
+              {deletingTripId === t.id && (
+                <div className="px-4 py-3 bg-red-50 border-t border-red-100 flex items-center gap-3">
+                  <p className="text-sm text-red-700 flex-1">
+                    Delete "{t.description}"? Receipts will be unassigned.
+                  </p>
+                  <button
+                    onClick={() => confirmDeleteTrip(t.id)}
+                    className="text-sm px-3 py-1 bg-red-600 text-white rounded hover:bg-red-700 transition-colors"
+                  >
+                    Delete
+                  </button>
+                  <button
+                    onClick={() => setDeletingTripId(null)}
+                    className="text-sm px-3 py-1 btn-secondary"
+                  >
+                    Cancel
+                  </button>
                 </div>
               )}
             </div>
@@ -132,27 +358,133 @@ export default function TripsPanel() {
         </div>
       )}
 
+      {/* ── Local Periods section ──────────────────────────────────────────── */}
       {activeSection === 'local' && (
         <div className="space-y-3">
-          {locals.length === 0 && <div className="card p-8 text-center text-gray-400">No local periods synced yet.</div>}
+          <div className="flex justify-end">
+            <button onClick={openNewLocal} className="btn-primary text-sm">+ New Local Period</button>
+          </div>
+
+          {/* Local form */}
+          {showLocalForm && (
+            <div className="card p-5 space-y-3 border border-primary-200">
+              <h3 className="font-semibold text-gray-800 text-sm">{editingLocalId ? 'Edit Local Period' : 'New Local Period'}</h3>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Description *</label>
+                <input
+                  className="input"
+                  value={localForm.description}
+                  onChange={e => setLocalForm(f => ({ ...f, description: e.target.value }))}
+                  placeholder="e.g. January 2025"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Period Type</label>
+                <select
+                  className="input"
+                  value={localForm.periodType}
+                  onChange={e => setLocalForm(f => ({ ...f, periodType: e.target.value }))}
+                >
+                  <option value="monthly">Monthly</option>
+                  <option value="quarterly">Quarterly</option>
+                  <option value="yearly">Yearly</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </div>
+              <div className="flex gap-3">
+                <div className="flex-1">
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Date From</label>
+                  <input
+                    type="date"
+                    className="input"
+                    value={localForm.dateFrom}
+                    onChange={e => setLocalForm(f => ({ ...f, dateFrom: e.target.value }))}
+                  />
+                </div>
+                <div className="flex-1">
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Date To</label>
+                  <input
+                    type="date"
+                    className="input"
+                    value={localForm.dateTo}
+                    onChange={e => setLocalForm(f => ({ ...f, dateTo: e.target.value }))}
+                  />
+                </div>
+              </div>
+              {localError && <p className="text-sm text-red-600">{localError}</p>}
+              <div className="flex gap-2 pt-1">
+                <button onClick={saveLocalForm} disabled={localSaving} className="btn-primary text-sm">
+                  {localSaving ? 'Saving...' : editingLocalId ? 'Update' : 'Create'}
+                </button>
+                <button onClick={cancelLocalForm} className="btn-secondary text-sm">Cancel</button>
+              </div>
+            </div>
+          )}
+
+          {locals.length === 0 && !showLocalForm && (
+            <div className="card p-8 text-center text-gray-400">No local periods yet. Create one above.</div>
+          )}
+
           {locals.map(lp => (
             <div key={lp.id} className="card overflow-hidden">
-              <button
-                className="w-full px-4 py-3 flex items-center justify-between hover:bg-gray-50 transition-colors text-left"
-                onClick={() => toggleLocal(lp.id)}
-              >
-                <div>
-                  <p className="font-semibold text-gray-900">{lp.description}</p>
-                  <p className="text-xs text-gray-400 mt-0.5">{lp.periodType} · {formatDate(lp.dateFrom)} – {formatDate(lp.dateTo)} · {lp.receiptCount} receipts</p>
+              <div className="px-4 py-3 flex items-center gap-2">
+                <button
+                  className="flex-1 flex items-center justify-between hover:bg-gray-50 transition-colors text-left min-w-0"
+                  onClick={() => toggleLocal(lp.id)}
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-gray-900 truncate">{lp.description}</p>
+                    <p className="text-xs text-gray-400 mt-0.5 capitalize">
+                      {lp.periodType} · {formatDate(lp.dateFrom)} – {formatDate(lp.dateTo)} · {lp.receiptCount} receipt{lp.receiptCount !== 1 ? 's' : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-4 shrink-0 ml-4">
+                    <TotalsDisplay totals={lp.totals} />
+                    <span className="text-gray-400">{expandedLocal === lp.id ? '▲' : '▼'}</span>
+                  </div>
+                </button>
+                <div className="flex gap-1 shrink-0">
+                  <button
+                    onClick={() => openEditLocal(lp)}
+                    className="p-1.5 text-gray-400 hover:text-primary-700 hover:bg-gray-100 rounded transition-colors text-xs"
+                    title="Edit"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    onClick={() => setDeletingLocalId(lp.id)}
+                    className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors text-xs"
+                    title="Delete"
+                  >
+                    Delete
+                  </button>
                 </div>
-                <div className="flex items-center gap-4">
-                  <TotalsDisplay totals={lp.totals} />
-                  <span className="text-gray-400">{expandedLocal === lp.id ? '▲' : '▼'}</span>
-                </div>
-              </button>
+              </div>
+
               {expandedLocal === lp.id && (
                 <div className="px-4 pb-4 border-t border-gray-100">
                   <ReceiptMiniList receipts={localReceipts[lp.id] || []} />
+                </div>
+              )}
+
+              {/* Delete confirmation */}
+              {deletingLocalId === lp.id && (
+                <div className="px-4 py-3 bg-red-50 border-t border-red-100 flex items-center gap-3">
+                  <p className="text-sm text-red-700 flex-1">
+                    Delete "{lp.description}"? Receipts will be unassigned.
+                  </p>
+                  <button
+                    onClick={() => confirmDeleteLocal(lp.id)}
+                    className="text-sm px-3 py-1 bg-red-600 text-white rounded hover:bg-red-700 transition-colors"
+                  >
+                    Delete
+                  </button>
+                  <button
+                    onClick={() => setDeletingLocalId(null)}
+                    className="text-sm px-3 py-1 btn-secondary"
+                  >
+                    Cancel
+                  </button>
                 </div>
               )}
             </div>

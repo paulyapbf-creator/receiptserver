@@ -40,4 +40,43 @@ router.get('/:id/receipts', async (req: Request, res: Response) => {
   res.json({ trip: { ...trip, totals } });
 });
 
+// ─── POST /api/trips ──────────────────────────────────────────────────────────
+router.post('/', async (req: Request, res: Response) => {
+  const { description, dateFrom, dateTo } = req.body;
+  if (!description) { res.status(400).json({ error: 'description is required' }); return; }
+  const trip = await prisma.trip.create({
+    data: { sourceId: 0, description, dateFrom: dateFrom || '', dateTo: dateTo || '', syncedAt: '' },
+  });
+  res.json({ trip });
+});
+
+// ─── PATCH /api/trips/:id ─────────────────────────────────────────────────────
+router.patch('/:id', async (req: Request, res: Response) => {
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) { res.status(400).json({ error: 'Invalid ID' }); return; }
+  const { description, dateFrom, dateTo } = req.body;
+  try {
+    const trip = await prisma.trip.update({
+      where: { id },
+      data: {
+        ...(description !== undefined && { description }),
+        ...(dateFrom !== undefined && { dateFrom }),
+        ...(dateTo !== undefined && { dateTo }),
+      },
+    });
+    res.json({ trip });
+  } catch { res.status(404).json({ error: 'Trip not found' }); }
+});
+
+// ─── DELETE /api/trips/:id ────────────────────────────────────────────────────
+router.delete('/:id', async (req: Request, res: Response) => {
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) { res.status(400).json({ error: 'Invalid ID' }); return; }
+  try {
+    await prisma.receipt.updateMany({ where: { tripId: id }, data: { tripId: null, status: 'unassigned' } });
+    await prisma.trip.delete({ where: { id } });
+    res.json({ success: true });
+  } catch { res.status(404).json({ error: 'Trip not found' }); }
+});
+
 export default router;
