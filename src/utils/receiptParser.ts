@@ -167,12 +167,6 @@ const TOTAL_T1: RegExp[] = [
   /bill\s+total/i,
   /net\s+total/i,
   /nett\s+total/i,
-  /jumlah\s+keseluruhan/i,
-  /jumlah\s+bayar/i,
-  /jumlah\s+dibayar/i,
-  /amaun\s+bayar/i,
-  /amaun\s+terimaan/i,
-  /bayaran\s+akhir/i,
   /total\s+sales/i,
   /balance\s+due/i,
   /total\s+payable/i,
@@ -186,6 +180,67 @@ const TOTAL_T1: RegExp[] = [
   /trip\s+fare/i,
   /you\s+paid/i,
   /charged\s+to/i,
+  /net\s+amount\s+due/i,
+
+  // Malaysia / Indonesia
+  /jumlah\s+keseluruhan/i,
+  /jumlah\s+bayar/i,
+  /jumlah\s+dibayar/i,
+  /jumlah\s+total/i,
+  /jumlah\s+harus\s+dibayar/i,
+  /amaun\s+bayar/i,
+  /amaun\s+terimaan/i,
+  /bayaran\s+akhir/i,
+  /total\s+bayar/i,
+  /total\s+pembayaran/i,
+  /total\s+harga/i,
+
+  // Vietnam
+  /tổng\s+cộng/i,
+  /tổng\s+tiền/i,
+  /tổng\s+thanh\s+toán/i,
+  /thành\s+tiền/i,
+  /tiền\s+thanh\s+toán/i,
+  /số\s+tiền\s+thanh\s+toán/i,
+
+  // Thailand
+  /ยอดรวม/,
+  /รวมทั้งสิ้น/,
+  /ยอดชำระ/,
+  /รวมเงิน/,
+  /จำนวนเงิน/,
+  /ยอดสุทธิ/,
+  /ยอดที่ต้องชำระ/,
+
+  // Japan
+  /合[計计]/,          // 合計 — covers JP 計 and CN 计
+  /税込合[計计]/,      // tax-inclusive total
+  /お支払い?合[計计]/, // payment total
+  /ご請求[額额]/,      // amount billed
+  /お会計/,            // "the bill" (restaurant)
+  /総[額额]/,          // total amount
+
+  // China / Hong Kong / Singapore (Chinese)
+  /总[計计額额金]/,    // 总计 / 总额 / 总金额
+  /合[計计]金[額额]/, // 合计金额
+  /应付金[額额]/,      // amount payable (simplified)
+  /應付款項/,          // HK amount payable (traditional)
+  /实[收付]金[額额]/, // 实收金额 / 实付金额 (simplified)
+  /實收金額/,          // HK actual received (traditional)
+  /结账金[額额]/,      // checkout amount
+  /消费金[額额]/,      // consumption amount
+
+  // Philippines
+  /kabuuan/i,          // Tagalog: total
+  /babayaran/i,        // Tagalog: to be paid
+
+  // Myanmar
+  /စုစုပေါင်း/,      // total
+  /ကျသင့်ငွေ/,       // amount due
+
+  // Cambodia
+  /សរុប/,             // total (Khmer)
+  /ទឹកប្រាក់សរុប/,   // total amount (Khmer)
 ];
 
 // For extractCurrency — combined list (all tiers)

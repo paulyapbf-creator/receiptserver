@@ -277,7 +277,12 @@ export async function getAllReceiptsAsJson(forSync = false): Promise<string> {
     return { ...base, status: 'unassigned', assignment: null };
   });
 
-  return JSON.stringify({ receipts: enriched, exportedAt: new Date().toISOString() }, null, 2);
+  const payload: Record<string, unknown> = { receipts: enriched, exportedAt: new Date().toISOString() };
+  if (forSync) {
+    payload.trips = trips;
+    payload.localPeriods = localPeriods;
+  }
+  return JSON.stringify(payload, null, 2);
 }
 
 export async function getAllReceiptsAsCsv(): Promise<string> {

@@ -93,6 +93,7 @@ export async function syncReceiptsToHost(): Promise<{ success: boolean; message:
   }
 
   const url = settings.hostUrl.replace(/\/$/, '') + '/api/receipts/sync';
+  // forSync=true: includes trips, localPeriods arrays and replaces imageUri with cloudinaryUrl
   const jsonData = await getAllReceiptsAsJson(true);
 
   let response: Response;
@@ -101,7 +102,7 @@ export async function syncReceiptsToHost(): Promise<{ success: boolean; message:
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Client-Version': '1.0.0',
+        'X-Client-Version': '1.0.61',
       },
       body: jsonData,
     });
