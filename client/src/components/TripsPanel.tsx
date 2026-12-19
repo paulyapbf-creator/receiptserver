@@ -398,13 +398,13 @@ export default function TripsPanel() {
           onClick={() => setActiveSection('trips')}
           className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${activeSection === 'trips' ? 'bg-primary-700 text-white' : 'btn-secondary'}`}
         >
-          Trips ({trips.length})
+          Oversea ({trips.length})
         </button>
         <button
           onClick={() => setActiveSection('local')}
           className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${activeSection === 'local' ? 'bg-primary-700 text-white' : 'btn-secondary'}`}
         >
-          Local Periods ({locals.length})
+          Local ({locals.length})
         </button>
       </div>
 
@@ -412,12 +412,12 @@ export default function TripsPanel() {
       {activeSection === 'trips' && (
         <div className="space-y-3">
           <div className="flex justify-end">
-            <button onClick={openNewTrip} className="btn-primary text-sm">+ New Trip</button>
+            <button onClick={openNewTrip} className="btn-primary text-sm">+ New Oversea</button>
           </div>
 
           {showTripForm && (
             <div className="card p-5 space-y-3 border border-primary-200">
-              <h3 className="font-semibold text-gray-800 text-sm">{editingTripId ? 'Edit Trip' : 'New Trip'}</h3>
+              <h3 className="font-semibold text-gray-800 text-sm">{editingTripId ? 'Edit Oversea' : 'New Oversea'}</h3>
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Description *</label>
                 <input
@@ -440,7 +440,7 @@ export default function TripsPanel() {
               {tripError && <p className="text-sm text-red-600">{tripError}</p>}
               <div className="flex gap-2 pt-1">
                 <button onClick={saveTripForm} disabled={tripSaving} className="btn-primary text-sm">
-                  {tripSaving ? 'Saving...' : editingTripId ? 'Update Trip' : 'Create Trip'}
+                  {tripSaving ? 'Saving...' : editingTripId ? 'Update' : 'Create'}
                 </button>
                 <button onClick={cancelTripForm} className="btn-secondary text-sm">Cancel</button>
               </div>
@@ -448,7 +448,7 @@ export default function TripsPanel() {
           )}
 
           {trips.length === 0 && !showTripForm && (
-            <div className="card p-8 text-center text-gray-400">No trips yet. Create one above.</div>
+            <div className="card p-8 text-center text-gray-400">No oversea trips yet. Create one above.</div>
           )}
 
           {trips.map(t => (
@@ -513,12 +513,12 @@ export default function TripsPanel() {
       {activeSection === 'local' && (
         <div className="space-y-3">
           <div className="flex justify-end">
-            <button onClick={openNewLocal} className="btn-primary text-sm">+ New Local Period</button>
+            <button onClick={openNewLocal} className="btn-primary text-sm">+ New Local</button>
           </div>
 
           {showLocalForm && (
             <div className="card p-5 space-y-3 border border-primary-200">
-              <h3 className="font-semibold text-gray-800 text-sm">{editingLocalId ? 'Edit Local Period' : 'New Local Period'}</h3>
+              <h3 className="font-semibold text-gray-800 text-sm">{editingLocalId ? 'Edit Local' : 'New Local'}</h3>
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Description *</label>
                 <input
@@ -560,6 +560,7 @@ export default function TripsPanel() {
           {locals.length === 0 && !showLocalForm && (
             <div className="card p-8 text-center text-gray-400">No local periods yet. Create one above.</div>
           )}
+
 
           {locals.map(lp => (
             <div key={lp.id} className="card overflow-hidden">

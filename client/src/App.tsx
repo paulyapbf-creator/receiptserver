@@ -232,7 +232,7 @@ export default function App() {
 
   const TABS: { key: Tab; label: string; icon: string }[] = [
     { key: 'receipts', label: 'Receipts',   icon: '🧾' },
-    { key: 'trips',    label: 'Trips',      icon: '✈️' },
+    { key: 'trips',    label: 'Oversea / Local', icon: '✈️' },
     { key: 'stats',    label: 'Statistics', icon: '📊' },
     { key: 'settings', label: 'Settings',   icon: '⚙️' },
   ];
