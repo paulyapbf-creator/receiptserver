@@ -1,6 +1,6 @@
 {
-  "version": "1.0.67",
-  "releaseNotes": "Receipt images now visible in dashboard. No third-party service required.",
+  "version": "1.0.68",
+  "releaseNotes": "PDF receipts now viewable in dashboard; fix image display bug",
   "downloadUrl": "https://receiptserver-production.up.railway.app/downloads/app-release.apk",
   "mandatory": false
 }
