@@ -218,8 +218,9 @@ export default function App() {
     return () => es.close();
   }, [loadData]);
 
-  const handleSelect = useCallback(async (receipt: ServerReceipt) => {
+  const handleSelect = useCallback(async (receipt: ServerReceipt | null) => {
     setSelected(receipt);
+    if (!receipt) return;
     // Fetch full receipt with image data (cloudinaryUrl stripped from list)
     getReceiptById(receipt.id).then(full => setSelected(full)).catch(() => {});
   }, []);
