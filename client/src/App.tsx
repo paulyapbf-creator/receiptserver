@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { getReceipts, getStats, getVersion, updateVersion, uploadApk } from './api';
+import { getReceipts, getStats, getVersion, updateVersion, uploadApk, getReceiptById } from './api';
 import type { ServerReceipt, Stats, VersionInfo } from './types';
 
 import StatsPanel from './components/StatsPanel';
@@ -218,6 +218,12 @@ export default function App() {
     return () => es.close();
   }, [loadData]);
 
+  const handleSelect = useCallback(async (receipt: ServerReceipt) => {
+    setSelected(receipt);
+    // Fetch full receipt with image data (cloudinaryUrl stripped from list)
+    getReceiptById(receipt.id).then(full => setSelected(full)).catch(() => {});
+  }, []);
+
   const handleDeleted = (id: number) => {
     setReceipts(prev => prev.filter(r => r.id !== id));
     setSelected(null);
@@ -226,7 +232,8 @@ export default function App() {
 
   const handleUpdated = (updated: ServerReceipt) => {
     setReceipts(prev => prev.map(r => r.id === updated.id ? updated : r));
-    setSelected(updated);
+    // Fetch full receipt with image data
+    getReceiptById(updated.id).then(full => setSelected(full)).catch(() => setSelected(updated));
     getStats().then(setStats);
   };
 
@@ -331,7 +338,7 @@ export default function App() {
                   <ReceiptTable
                     receipts={receipts}
                     selected={selected}
-                    onSelect={setSelected}
+                    onSelect={handleSelect}
                     onRefresh={loadData}
                   />
                 </div>

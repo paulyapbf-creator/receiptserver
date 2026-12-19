@@ -78,6 +78,10 @@ export async function assignReceipt(id: number, type: 'trip' | 'local' | 'unassi
   });
 }
 
+export async function getReceiptById(id: number): Promise<ServerReceipt> {
+  return apiFetch(`/receipts/${id}`);
+}
+
 export async function deleteReceipt(id: number): Promise<void> {
   await apiFetch(`/receipts/${id}`, { method: 'DELETE' });
 }

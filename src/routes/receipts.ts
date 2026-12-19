@@ -177,7 +177,11 @@ router.get('/', async (req: Request, res: Response) => {
     include: { trip: true, localPeriod: true },
   });
 
-  res.json({ receipts, total: receipts.length });
+  // Strip cloudinaryUrl from list to keep response small (data URIs can be large)
+  // Full image is returned by GET /api/receipts/:id
+  const result = receipts.map(r => ({ ...r, cloudinaryUrl: r.cloudinaryUrl ? '(image)' : '' }));
+
+  res.json({ receipts: result, total: receipts.length });
 });
 
 // ─── GET /api/receipts/:id ────────────────────────────────────────────────────
