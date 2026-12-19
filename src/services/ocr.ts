@@ -30,15 +30,16 @@ export async function getSettings() {
     const parsed = JSON.parse(raw);
     // Backfill keys for existing installs
     if (!('geminiApiKey' in parsed)) parsed.geminiApiKey = '';
-    if (!('ocrSpaceApiKey' in parsed)) parsed.ocrSpaceApiKey = '';
+    if (!('ocrSpaceApiKey' in parsed)) parsed.ocrSpaceApiKey = 'K84881055288957';
     if (!('imgbbApiKey' in parsed)) parsed.imgbbApiKey = '';
     if (!parsed.imgbbApiKey) parsed.imgbbApiKey = 'ee929c9f30f2b7b21600fcb5df1f6b94';
+    if (!parsed.ocrSpaceApiKey) parsed.ocrSpaceApiKey = 'K84881055288957';
     if (!parsed.googleVisionApiKey) parsed.googleVisionApiKey = 'AIzaSyAyn0jvAaZjp2TjiZ61_FwP2wzeLBH0utU';
-    if (!parsed.claudeApiKey) parsed.claudeApiKey = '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';
+    if (!parsed.claudeApiKey) parsed.claudeApiKey = 'CLAUDE_KEY_HERE';
     if (!parsed.geminiApiKey) parsed.geminiApiKey = 'AIzaSyAyn0jvAaZjp2TjiZ61_FwP2wzeLBH0utU';
     return parsed;
   }
-  return { hostUrl: 'https://receiptserver-production.up.railway.app', googleVisionApiKey: 'AIzaSyAyn0jvAaZjp2TjiZ61_FwP2wzeLBH0utU', claudeApiKey: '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', geminiApiKey: 'AIzaSyAyn0jvAaZjp2TjiZ61_FwP2wzeLBH0utU', ocrSpaceApiKey: '', selectedOcrProvider: 'google', imgbbApiKey: 'ee929c9f30f2b7b21600fcb5df1f6b94' };
+  return { hostUrl: 'https://receiptserver-production.up.railway.app', googleVisionApiKey: 'AIzaSyAyn0jvAaZjp2TjiZ61_FwP2wzeLBH0utU', claudeApiKey: 'CLAUDE_KEY_HERE', geminiApiKey: 'AIzaSyAyn0jvAaZjp2TjiZ61_FwP2wzeLBH0utU', ocrSpaceApiKey: 'K84881055288957', selectedOcrProvider: 'google', imgbbApiKey: 'ee929c9f30f2b7b21600fcb5df1f6b94' };
 }
 
 export async function saveSettings(settings: { hostUrl: string; googleVisionApiKey: string; claudeApiKey: string; geminiApiKey: string; ocrSpaceApiKey: string; selectedOcrProvider: string; imgbbApiKey: string }) {
@@ -130,10 +131,16 @@ Rules:
     "Other" — anything that does not fit the above
 - amount: find the FINAL total the customer paid. Priority order:
   1. "Total Paid", "You Paid", "Charged To" — used in Grab, ride-hailing, and e-receipts
-  2. "Grand Total", "Total Amount", "Amount Due", "Amount Payable", "Total Bill", "Jumlah Bayar", "Amaun Bayar", "TOTAL"
-  3. For hotel receipts: "Room Rate", "Room Charge", "Room Total"
+  2. "Grand Total", "Total Amount", "Amount Due", "Amount Payable", "Total Bill", "Net Amount Due" — English
+  3. Malaysia/Indonesia: "Jumlah Bayar", "Jumlah Keseluruhan", "Amaun Bayar", "Total Bayar", "Total Pembayaran", "Total Harga"
+  4. Vietnam: "Tổng Cộng", "Tổng Tiền", "Tổng Thanh Toán", "Thành Tiền", "Tiền Thanh Toán"
+  5. Thailand: "ยอดรวม", "รวมทั้งสิ้น", "ยอดชำระ", "รวมเงิน", "จำนวนเงิน", "ยอดสุทธิ"
+  6. Japan: "合計", "税込合計", "お支払い合計", "ご請求額", "お会計", "総額"
+  7. China/HK/Singapore: "合计", "总计", "总金额", "应付金额", "實收金額", "結賬金額"
+  8. Philippines: "Kabuuan", "Babayaran", "Total Amount Due"
+  9. For hotel receipts: "Room Rate", "Room Charge", "Room Total"
   Use the value IMMEDIATELY AFTER the matching label. Do NOT use: Subtotal, Sub-total, individual item prices, tax alone, promo discount, or change given. Return as a plain decimal number with no currency symbol and no thousand separators (e.g. 12.50 not 12,50 or RM12.50).
-- currency: the currency code (MYR, USD, SGD, THB, IDR, JPY, MMK). Look for symbol next to total (RM=MYR, $=USD, ¥=JPY, ฿=THB, ₫=VND, K=MMK). Default MYR.
+- currency: the currency code (MYR, USD, SGD, THB, IDR, JPY, VND, MMK, KHR, PHP, CNY, HKD). Look for symbol next to total (RM=MYR, $=USD, ¥=JPY/CNY, ฿=THB, ₫=VND, K=MMK, ₭=KHR, ₱=PHP, HK$=HKD, S$=SGD). Default MYR.
 - rawText: transcribe all visible text from the receipt verbatim.`;
 
 // Call Claude API with receipt image — returns structured data directly
