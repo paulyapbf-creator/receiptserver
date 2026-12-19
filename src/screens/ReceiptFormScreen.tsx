@@ -227,17 +227,23 @@ export default function ReceiptFormScreen() {
         savedId = await insertReceipt(receiptData);
       }
 
-      // Compress image to data URI in background (non-blocking) if not already done
-      if (imageUri && !imageUri.endsWith('.pdf') && !cloudinaryUrl) {
-        ImageManipulator.manipulateAsync(
-          imageUri,
-          [{ resize: { width: 800 } }],
-          { compress: 0.65, format: ImageManipulator.SaveFormat.JPEG, base64: true }
-        ).then(result => {
-          if (result.base64) {
-            return updateReceipt(savedId, { cloudinaryUrl: `data:image/jpeg;base64,${result.base64}` });
-          }
-        }).catch(() => { /* silent — image still accessible locally */ });
+      // Encode/compress to data URI in background (non-blocking) if not already done
+      if (imageUri && !cloudinaryUrl) {
+        const encodePromise = imageUri.endsWith('.pdf')
+          ? import('expo-file-system').then(({ readAsStringAsync, EncodingType }) =>
+              readAsStringAsync(imageUri, { encoding: EncodingType.Base64 })
+                .then(b64 => updateReceipt(savedId, { cloudinaryUrl: `data:application/pdf;base64,${b64}` }))
+            )
+          : ImageManipulator.manipulateAsync(
+              imageUri,
+              [{ resize: { width: 800 } }],
+              { compress: 0.65, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+            ).then(result => {
+              if (result.base64) {
+                return updateReceipt(savedId, { cloudinaryUrl: `data:image/jpeg;base64,${result.base64}` });
+              }
+            });
+        encodePromise.catch(() => { /* silent — file still accessible locally */ });
       }
 
       navigation.goBack();
