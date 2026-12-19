@@ -1,6 +1,7 @@
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { getAllReceiptsAsJson, getAllReceiptsAsCsv, getReceiptsWithImages, clearAllReceiptImages } from './database';
+import * as ImageManipulator from 'expo-image-manipulator';
+import { getAllReceiptsAsJson, getAllReceiptsAsCsv, getReceiptsWithImages, clearAllReceiptImages, getAllReceipts, updateReceipt } from './database';
 import { getSettings } from './ocr';
 
 export type ExportFormat = 'json' | 'csv';
@@ -85,12 +86,39 @@ export async function deleteLocalReceiptImages(): Promise<number> {
   return deleted;
 }
 
+// Compress images and store as data URIs in cloudinaryUrl for receipts that have a local imageUri
+export async function uploadPendingImages(): Promise<{ uploaded: number; failed: number }> {
+  const receipts = await getAllReceipts();
+  const pending = receipts.filter(r => r.imageUri && !r.imageUri.endsWith('.pdf') && !r.cloudinaryUrl);
+  let uploaded = 0;
+  let failed = 0;
+  for (const r of pending) {
+    try {
+      const result = await ImageManipulator.manipulateAsync(
+        r.imageUri,
+        [{ resize: { width: 800 } }],
+        { compress: 0.65, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+      );
+      if (result.base64) {
+        await updateReceipt(r.id, { cloudinaryUrl: `data:image/jpeg;base64,${result.base64}` });
+        uploaded++;
+      }
+    } catch {
+      failed++;
+    }
+  }
+  return { uploaded, failed };
+}
+
 // Send receipts to the configured host
 export async function syncReceiptsToHost(): Promise<{ success: boolean; message: string }> {
   const settings = await getSettings();
   if (!settings.hostUrl) {
     return { success: false, message: 'Host URL not configured. Please set it in Settings.' };
   }
+
+  // Upload any pending images to imgbb before syncing (best-effort, non-blocking failures)
+  await uploadPendingImages().catch(() => {});
 
   const url = settings.hostUrl.replace(/\/$/, '') + '/api/receipts/sync';
   // forSync=true: includes trips, localPeriods arrays and replaces imageUri with cloudinaryUrl

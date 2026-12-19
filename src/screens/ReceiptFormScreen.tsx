@@ -32,6 +32,7 @@ import {
   insertReceipt, updateReceipt, getReceiptById, deleteReceipt,
   searchCustomers, upsertCustomer, findByOcrHash, findByDateMerchantAmount,
 } from '../services/database';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { todayDisplay, isoToDisplay, displayToIso, formatAmountInput, RECEIPT_CATEGORIES, CURRENCIES, computeOcrHash } from '../utils/receiptParser';
 import type { Customer, RootStackParamList, ReceiptCategory, CurrencyCode } from '../types';
 
@@ -67,6 +68,7 @@ export default function ReceiptFormScreen() {
     preFilledData?.amount ? formatAmountInput(preFilledData.amount) : ''
   );
   const [imageUri, setImageUri] = useState(preFilledData?.imageUri ?? '');
+  const [cloudinaryUrl, setCloudinaryUrl] = useState('');
   const [imageError, setImageError] = useState(false);
   const [zoomVisible, setZoomVisible] = useState(false);
 
@@ -99,6 +101,7 @@ export default function ReceiptFormScreen() {
           setCustomerText(r.customerName || '');
           setCustomerId(r.customerId);
           setImageUri(r.imageUri || '');
+          setCloudinaryUrl(r.cloudinaryUrl || '');
         }
         setLoading(false);
       });
@@ -206,7 +209,7 @@ export default function ReceiptFormScreen() {
         amount,
         currency,
         imageUri: imageUri || '',
-        cloudinaryUrl: '',
+        cloudinaryUrl,
         ocrHash,
         rawOcrText: rawOcrText || '',
         createdAt: new Date().toISOString(),
@@ -216,10 +219,25 @@ export default function ReceiptFormScreen() {
         customerName: resolvedCustomerName,
       };
 
+      let savedId: number;
       if (isEditing && receiptId) {
         await updateReceipt(receiptId, receiptData);
+        savedId = receiptId;
       } else {
-        await insertReceipt(receiptData);
+        savedId = await insertReceipt(receiptData);
+      }
+
+      // Compress image to data URI in background (non-blocking) if not already done
+      if (imageUri && !imageUri.endsWith('.pdf') && !cloudinaryUrl) {
+        ImageManipulator.manipulateAsync(
+          imageUri,
+          [{ resize: { width: 800 } }],
+          { compress: 0.65, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+        ).then(result => {
+          if (result.base64) {
+            return updateReceipt(savedId, { cloudinaryUrl: `data:image/jpeg;base64,${result.base64}` });
+          }
+        }).catch(() => { /* silent — image still accessible locally */ });
       }
 
       navigation.goBack();
