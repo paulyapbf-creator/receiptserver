@@ -29,19 +29,20 @@ function TotalsDisplay({ totals }: { totals: Record<string, number> }) {
   );
 }
 
-// ── Receipt selector panel shown inside an expanded trip/local ───────────────
+// ── Receipt editor panel: view, assign, unassign ─────────────────────────────
 
-interface ReceiptSelectorProps {
-  onAdd: (receipts: ServerReceipt[]) => void;
+interface ReceiptEditorProps {
+  assignedIds: Set<number>;
+  onSave: (toAssign: number[], toUnassign: number[]) => Promise<void>;
   onClose: () => void;
-  excludeIds: Set<number>;
 }
 
-function ReceiptSelector({ onAdd, onClose, excludeIds }: ReceiptSelectorProps) {
+function ReceiptEditor({ assignedIds, onSave, onClose }: ReceiptEditorProps) {
   const [receipts, setReceipts] = useState<ServerReceipt[]>([]);
   const [loading, setLoading]   = useState(true);
+  const [saving, setSaving]     = useState(false);
   const [q, setQ]               = useState('');
-  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [selected, setSelected] = useState<Set<number>>(new Set(assignedIds));
 
   useEffect(() => {
     getReceipts()
@@ -50,42 +51,43 @@ function ReceiptSelector({ onAdd, onClose, excludeIds }: ReceiptSelectorProps) {
   }, []);
 
   const filtered = receipts.filter(r => {
-    if (excludeIds.has(r.id)) return false;
     if (!q) return true;
     const lq = q.toLowerCase();
     return r.merchantName.toLowerCase().includes(lq) || r.description.toLowerCase().includes(lq) || r.date.includes(lq);
   });
 
-  const selectable = filtered.filter(r => r.status === 'unassigned');
+  // Selectable = already in this group OR unassigned
+  const selectable = filtered.filter(r => assignedIds.has(r.id) || r.status === 'unassigned');
 
   const toggleOne = (id: number) => {
-    setSelected(s => {
-      const n = new Set(s);
-      n.has(id) ? n.delete(id) : n.add(id);
-      return n;
-    });
+    setSelected(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   };
 
   const toggleAll = () => {
-    if (selected.size === selectable.length) {
-      setSelected(new Set());
-    } else {
-      setSelected(new Set(selectable.map(r => r.id)));
-    }
+    const allIds = new Set(selectable.map(r => r.id));
+    const allSelected = selectable.every(r => selected.has(r.id));
+    setSelected(allSelected ? new Set() : allIds);
   };
 
-  const handleAdd = () => {
-    const toAdd = receipts.filter(r => selected.has(r.id));
-    if (toAdd.length > 0) onAdd(toAdd);
+  const handleSave = async () => {
+    const toAssign   = [...selected].filter(id => !assignedIds.has(id));
+    const toUnassign = [...assignedIds].filter(id => !selected.has(id));
+    setSaving(true);
+    await onSave(toAssign, toUnassign);
+    setSaving(false);
   };
 
-  const allChecked = selectable.length > 0 && selected.size === selectable.length;
-  const someChecked = selected.size > 0 && selected.size < selectable.length;
+  const allChecked  = selectable.length > 0 && selectable.every(r => selected.has(r.id));
+  const someChecked = selectable.some(r => selected.has(r.id)) && !allChecked;
+
+  const toAssignCount   = [...selected].filter(id => !assignedIds.has(id)).length;
+  const toUnassignCount = [...assignedIds].filter(id => !selected.has(id)).length;
+  const hasChanges = toAssignCount > 0 || toUnassignCount > 0;
 
   return (
     <div className="border border-primary-200 rounded-lg bg-white mt-3 overflow-hidden shadow-sm">
       <div className="flex items-center justify-between px-3 py-2 bg-primary-50 border-b border-primary-100">
-        <span className="text-xs font-semibold text-primary-800">Select receipts to add</span>
+        <span className="text-xs font-semibold text-primary-800">Edit Receipts</span>
         <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-sm">✕</button>
       </div>
       <div className="p-2 border-b border-gray-100">
@@ -97,45 +99,46 @@ function ReceiptSelector({ onAdd, onClose, excludeIds }: ReceiptSelectorProps) {
           autoFocus
         />
       </div>
-      <div className="max-h-64 overflow-y-auto divide-y divide-gray-50">
+      <div className="max-h-72 overflow-y-auto divide-y divide-gray-50">
         {loading && <p className="text-gray-400 text-sm p-3 text-center">Loading...</p>}
-        {!loading && filtered.length === 0 && (
-          <p className="text-gray-400 text-sm p-3 text-center">No receipts found</p>
-        )}
+        {!loading && filtered.length === 0 && <p className="text-gray-400 text-sm p-3 text-center">No receipts found</p>}
         {!loading && selectable.length > 0 && (
-          <div className="flex items-center gap-3 px-3 py-2 bg-gray-50 border-b border-gray-100">
+          <div className="flex items-center gap-3 px-3 py-2 bg-gray-50 border-b border-gray-100 cursor-pointer" onClick={toggleAll}>
             <input
               type="checkbox"
               className="h-4 w-4 rounded border-gray-300 text-primary-700"
               checked={allChecked}
               ref={el => { if (el) el.indeterminate = someChecked; }}
               onChange={toggleAll}
+              onClick={e => e.stopPropagation()}
             />
-            <span className="text-xs text-gray-500 flex-1">Select all unassigned ({selectable.length})</span>
+            <span className="text-xs text-gray-500 flex-1">Select all ({selectable.length})</span>
           </div>
         )}
         {filtered.map(r => {
-          const isAssigned = r.status !== 'unassigned';
+          const isHere    = assignedIds.has(r.id);
+          const isOther   = !isHere && r.status !== 'unassigned';
+          const canToggle = !isOther;
           return (
             <div
               key={r.id}
-              className={`flex items-center gap-3 px-3 py-2 ${isAssigned ? 'opacity-50 cursor-not-allowed bg-gray-50' : `cursor-pointer hover:bg-gray-50 ${selected.has(r.id) ? 'bg-primary-50' : ''}`}`}
-              onClick={() => { if (!isAssigned) toggleOne(r.id); }}
+              className={`flex items-center gap-3 px-3 py-2 ${isOther ? 'opacity-40 cursor-not-allowed bg-gray-50' : `cursor-pointer hover:bg-gray-50 ${selected.has(r.id) ? 'bg-primary-50' : ''}`}`}
+              onClick={() => { if (canToggle) toggleOne(r.id); }}
             >
               <input
                 type="checkbox"
                 className="h-4 w-4 rounded border-gray-300 text-primary-700 shrink-0"
                 checked={selected.has(r.id)}
-                disabled={isAssigned}
+                disabled={isOther}
                 onChange={() => toggleOne(r.id)}
                 onClick={e => e.stopPropagation()}
               />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium truncate">{r.merchantName || '(no merchant)'}</p>
                 <p className="text-xs text-gray-400">{formatDate(r.date)} · {r.description || '-'}</p>
-                {isAssigned && (
+                {isOther && (
                   <p className="text-xs text-amber-600">
-                    Assigned: {r.status === 'trip' ? (r.trip?.description || 'a trip') : (r.localPeriod?.description || 'a local period')}
+                    Assigned to: {r.status === 'trip' ? (r.trip?.description || 'a trip') : (r.localPeriod?.description || 'a local period')}
                   </p>
                 )}
               </div>
@@ -146,17 +149,23 @@ function ReceiptSelector({ onAdd, onClose, excludeIds }: ReceiptSelectorProps) {
           );
         })}
       </div>
-      {selected.size > 0 && (
-        <div className="px-3 py-2 border-t border-gray-100 bg-gray-50 flex items-center justify-between">
-          <span className="text-xs text-gray-600">{selected.size} receipt{selected.size !== 1 ? 's' : ''} selected</span>
+      <div className="px-3 py-2 border-t border-gray-100 bg-gray-50 flex items-center justify-between gap-3">
+        <span className="text-xs text-gray-500">
+          {hasChanges
+            ? [toAssignCount > 0 && `+${toAssignCount} to add`, toUnassignCount > 0 && `−${toUnassignCount} to remove`].filter(Boolean).join(', ')
+            : `${selected.size} assigned`}
+        </span>
+        <div className="flex gap-2">
+          <button onClick={onClose} className="btn-secondary text-xs py-1">Cancel</button>
           <button
-            onClick={handleAdd}
-            className="text-xs px-3 py-1.5 bg-primary-700 text-white rounded hover:bg-primary-800 transition-colors font-medium"
+            onClick={handleSave}
+            disabled={saving || !hasChanges}
+            className="text-xs px-3 py-1.5 bg-primary-700 text-white rounded hover:bg-primary-800 transition-colors font-medium disabled:opacity-40"
           >
-            Add {selected.size} Receipt{selected.size !== 1 ? 's' : ''}
+            {saving ? 'Saving...' : 'Save'}
           </button>
         </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -205,9 +214,9 @@ export default function TripsPanel() {
   const [localReceipts, setLocalReceipts] = useState<Record<number, ServerReceipt[]>>({});
   const [activeSection, setActiveSection] = useState<'trips' | 'local'>('trips');
 
-  // Add-receipt selector state
-  const [selectorTripId, setSelectorTripId]   = useState<number | null>(null);
-  const [selectorLocalId, setSelectorLocalId] = useState<number | null>(null);
+  // Receipt editor state
+  const [editorTripId, setEditorTripId]   = useState<number | null>(null);
+  const [editorLocalId, setEditorLocalId] = useState<number | null>(null);
 
   // Trip form state
   const [tripForm, setTripForm]       = useState<TripForm>(EMPTY_TRIP);
@@ -244,28 +253,34 @@ export default function TripsPanel() {
   };
 
   const toggleTrip = async (id: number) => {
-    if (expandedTrip === id) { setExpandedTrip(null); setSelectorTripId(null); return; }
+    if (expandedTrip === id) { setExpandedTrip(null); setEditorTripId(null); return; }
     setExpandedTrip(id);
     if (!tripReceipts[id]) await loadTripReceipts(id);
   };
 
   const toggleLocal = async (id: number) => {
-    if (expandedLocal === id) { setExpandedLocal(null); setSelectorLocalId(null); return; }
+    if (expandedLocal === id) { setExpandedLocal(null); setEditorLocalId(null); return; }
     setExpandedLocal(id);
     if (!localReceipts[id]) await loadLocalReceipts(id);
   };
 
-  // ── Add receipts ───────────────────────────────────────────────────────────
+  // ── Save receipt edits ─────────────────────────────────────────────────────
 
-  const handleAddToTrip = async (tripId: number, selected: ServerReceipt[]) => {
-    await Promise.all(selected.map(r => assignReceipt(r.id, 'trip', tripId)));
-    setSelectorTripId(null);
+  const handleSaveTripReceipts = async (tripId: number, toAssign: number[], toUnassign: number[]) => {
+    await Promise.all([
+      ...toAssign.map(id => assignReceipt(id, 'trip', tripId)),
+      ...toUnassign.map(id => assignReceipt(id, 'unassigned')),
+    ]);
+    setEditorTripId(null);
     await Promise.all([loadTripReceipts(tripId), loadAll()]);
   };
 
-  const handleAddToLocal = async (localId: number, selected: ServerReceipt[]) => {
-    await Promise.all(selected.map(r => assignReceipt(r.id, 'local', localId)));
-    setSelectorLocalId(null);
+  const handleSaveLocalReceipts = async (localId: number, toAssign: number[], toUnassign: number[]) => {
+    await Promise.all([
+      ...toAssign.map(id => assignReceipt(id, 'local', localId)),
+      ...toUnassign.map(id => assignReceipt(id, 'unassigned')),
+    ]);
+    setEditorLocalId(null);
     await Promise.all([loadLocalReceipts(localId), loadAll()]);
   };
 
@@ -462,20 +477,22 @@ export default function TripsPanel() {
 
               {expandedTrip === t.id && (
                 <div className="px-4 pb-4 border-t border-gray-100">
-                  <ReceiptMiniList receipts={tripReceipts[t.id] || []} />
-                  {selectorTripId === t.id ? (
-                    <ReceiptSelector
-                      excludeIds={new Set((tripReceipts[t.id] || []).map(r => r.id))}
-                      onAdd={(rs) => handleAddToTrip(t.id, rs)}
-                      onClose={() => setSelectorTripId(null)}
+                  {editorTripId === t.id ? (
+                    <ReceiptEditor
+                      assignedIds={new Set((tripReceipts[t.id] || []).map(r => r.id))}
+                      onSave={(toAssign, toUnassign) => handleSaveTripReceipts(t.id, toAssign, toUnassign)}
+                      onClose={() => setEditorTripId(null)}
                     />
                   ) : (
-                    <button
-                      onClick={() => setSelectorTripId(t.id)}
-                      className="mt-3 text-xs text-primary-700 hover:text-primary-900 font-medium hover:underline"
-                    >
-                      + Add Receipt
-                    </button>
+                    <>
+                      <ReceiptMiniList receipts={tripReceipts[t.id] || []} />
+                      <button
+                        onClick={() => setEditorTripId(t.id)}
+                        className="mt-3 text-xs text-primary-700 hover:text-primary-900 font-medium hover:underline"
+                      >
+                        Edit Receipts
+                      </button>
+                    </>
                   )}
                 </div>
               )}
@@ -570,20 +587,22 @@ export default function TripsPanel() {
 
               {expandedLocal === lp.id && (
                 <div className="px-4 pb-4 border-t border-gray-100">
-                  <ReceiptMiniList receipts={localReceipts[lp.id] || []} />
-                  {selectorLocalId === lp.id ? (
-                    <ReceiptSelector
-                      excludeIds={new Set((localReceipts[lp.id] || []).map(r => r.id))}
-                      onAdd={(rs) => handleAddToLocal(lp.id, rs)}
-                      onClose={() => setSelectorLocalId(null)}
+                  {editorLocalId === lp.id ? (
+                    <ReceiptEditor
+                      assignedIds={new Set((localReceipts[lp.id] || []).map(r => r.id))}
+                      onSave={(toAssign, toUnassign) => handleSaveLocalReceipts(lp.id, toAssign, toUnassign)}
+                      onClose={() => setEditorLocalId(null)}
                     />
                   ) : (
-                    <button
-                      onClick={() => setSelectorLocalId(lp.id)}
-                      className="mt-3 text-xs text-primary-700 hover:text-primary-900 font-medium hover:underline"
-                    >
-                      + Add Receipt
-                    </button>
+                    <>
+                      <ReceiptMiniList receipts={localReceipts[lp.id] || []} />
+                      <button
+                        onClick={() => setEditorLocalId(lp.id)}
+                        className="mt-3 text-xs text-primary-700 hover:text-primary-900 font-medium hover:underline"
+                      >
+                        Edit Receipts
+                      </button>
+                    </>
                   )}
                 </div>
               )}
