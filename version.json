@@ -1,6 +1,6 @@
 {
-  "version": "1.0.61",
-  "releaseNotes": "Locale-specific total keywords for Vietnam, Cambodia, Thailand, Singapore, Myanmar, Japan, Indonesia, Hong Kong, China, Philippines. Trip and local period sync to server.",
-  "downloadUrl": "https://github.com/paulyapbf-creator/receiptserver/releases/download/v1.0.61/app-release.apk",
+  "version": "1.0.67",
+  "releaseNotes": "Receipt images now visible in dashboard. No third-party service required.",
+  "downloadUrl": "https://receiptserver-production.up.railway.app/downloads/app-release.apk",
   "mandatory": false
 }
