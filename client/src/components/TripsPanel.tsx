@@ -51,6 +51,7 @@ function ReceiptSelector({ onAdd, onClose, excludeIds }: ReceiptSelectorProps) {
 
   const filtered = receipts.filter(r => {
     if (excludeIds.has(r.id)) return false;
+    if (r.status !== 'unassigned') return false;
     if (!q) return true;
     const lq = q.toLowerCase();
     return r.merchantName.toLowerCase().includes(lq) || r.description.toLowerCase().includes(lq) || r.date.includes(lq);
@@ -128,11 +129,6 @@ function ReceiptSelector({ onAdd, onClose, excludeIds }: ReceiptSelectorProps) {
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium truncate">{r.merchantName || '(no merchant)'}</p>
               <p className="text-xs text-gray-400">{formatDate(r.date)} · {r.description || '-'}</p>
-              {r.status !== 'unassigned' && (
-                <p className="text-xs text-amber-600">
-                  Currently: {r.status === 'trip' ? (r.trip?.description || 'trip') : (r.localPeriod?.description || 'local period')}
-                </p>
-              )}
             </div>
             <span className="text-sm font-semibold text-primary-800 whitespace-nowrap shrink-0">
               {formatCurrency(r.amount, r.currency)}
