@@ -122,39 +122,50 @@ export default function ReceiptDetail({ receipt, onClose, onDeleted, onUpdated }
           </span>
         </div>
 
-        {/* Receipt Image */}
+        {/* Receipt Image / PDF */}
         {imgUrl && !imgError && (
-          <>
-            <div
-              className="border border-gray-200 rounded-lg overflow-hidden bg-gray-50 cursor-zoom-in"
-              onClick={() => setLightbox(true)}
-              title="Click to enlarge"
-            >
-              <img
+          imgUrl.startsWith('data:application/pdf') ? (
+            <div className="border border-gray-200 rounded-lg overflow-hidden bg-gray-50">
+              <iframe
                 src={imgUrl}
-                alt="Receipt"
-                className="w-full object-contain max-h-72"
-                onError={() => setImgError(true)}
+                className="w-full"
+                style={{ height: '480px' }}
+                title="Receipt PDF"
               />
             </div>
-            {lightbox && (
+          ) : (
+            <>
               <div
-                className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-                onClick={() => setLightbox(false)}
+                className="border border-gray-200 rounded-lg overflow-hidden bg-gray-50 cursor-zoom-in"
+                onClick={() => setLightbox(true)}
+                title="Click to enlarge"
               >
                 <img
                   src={imgUrl}
-                  alt="Receipt full size"
-                  className="max-w-full max-h-full object-contain rounded shadow-2xl"
-                  onClick={e => e.stopPropagation()}
+                  alt="Receipt"
+                  className="w-full object-contain max-h-72"
+                  onError={() => setImgError(true)}
                 />
-                <button
-                  className="absolute top-4 right-4 text-white text-2xl bg-black/40 rounded-full w-9 h-9 flex items-center justify-center hover:bg-black/70"
-                  onClick={() => setLightbox(false)}
-                >✕</button>
               </div>
-            )}
-          </>
+              {lightbox && (
+                <div
+                  className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+                  onClick={() => setLightbox(false)}
+                >
+                  <img
+                    src={imgUrl}
+                    alt="Receipt full size"
+                    className="max-w-full max-h-full object-contain rounded shadow-2xl"
+                    onClick={e => e.stopPropagation()}
+                  />
+                  <button
+                    className="absolute top-4 right-4 text-white text-2xl bg-black/40 rounded-full w-9 h-9 flex items-center justify-center hover:bg-black/70"
+                    onClick={() => setLightbox(false)}
+                  >✕</button>
+                </div>
+              )}
+            </>
+          )
         )}
 
         {/* Fields */}
