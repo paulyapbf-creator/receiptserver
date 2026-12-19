@@ -44,10 +44,12 @@ router.get('/:id/receipts', async (req: Request, res: Response) => {
 router.post('/', async (req: Request, res: Response) => {
   const { description, periodType, dateFrom, dateTo } = req.body;
   if (!description) { res.status(400).json({ error: 'description is required' }); return; }
-  const period = await prisma.localPeriod.create({
-    data: { sourceId: 0, description, periodType: periodType || 'monthly', dateFrom: dateFrom || '', dateTo: dateTo || '', syncedAt: '' },
-  });
-  res.json({ localPeriod: period });
+  try {
+    const period = await prisma.localPeriod.create({
+      data: { sourceId: -Date.now(), description, periodType: periodType || 'monthly', dateFrom: dateFrom || '', dateTo: dateTo || '', syncedAt: '' },
+    });
+    res.json({ localPeriod: period });
+  } catch (e: unknown) { res.status(500).json({ error: e instanceof Error ? e.message : 'Create failed' }); }
 });
 
 // ─── PATCH /api/local-periods/:id ────────────────────────────────────────────

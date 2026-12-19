@@ -44,10 +44,12 @@ router.get('/:id/receipts', async (req: Request, res: Response) => {
 router.post('/', async (req: Request, res: Response) => {
   const { description, dateFrom, dateTo } = req.body;
   if (!description) { res.status(400).json({ error: 'description is required' }); return; }
-  const trip = await prisma.trip.create({
-    data: { sourceId: 0, description, dateFrom: dateFrom || '', dateTo: dateTo || '', syncedAt: '' },
-  });
-  res.json({ trip });
+  try {
+    const trip = await prisma.trip.create({
+      data: { sourceId: -Date.now(), description, dateFrom: dateFrom || '', dateTo: dateTo || '', syncedAt: '' },
+    });
+    res.json({ trip });
+  } catch (e: unknown) { res.status(500).json({ error: e instanceof Error ? e.message : 'Create failed' }); }
 });
 
 // ─── PATCH /api/trips/:id ─────────────────────────────────────────────────────
