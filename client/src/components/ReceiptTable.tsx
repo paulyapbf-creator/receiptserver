@@ -15,7 +15,7 @@ interface Props {
 }
 
 function formatCurrency(n: number, currency = 'MYR') {
-  return `${currency} ${n.toFixed(2)}`;
+  return `${currency} ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function formatDate(iso: string) {
@@ -132,7 +132,7 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
         <div className="flex items-center gap-2 text-sm text-gray-500 flex-wrap">
           <span>{filtered.length} receipts</span>
           {Object.entries(totalsByCurrency).map(([cur, total]) => (
-            <span key={cur} className="font-medium text-primary-800">{cur} {total.toFixed(2)}</span>
+            <span key={cur} className="font-medium text-primary-800">{cur} {total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
           ))}
         </div>
         <button onClick={exportCsv} className="btn-secondary">↓ CSV</button>

@@ -14,7 +14,7 @@ function formatDate(iso: string) {
 }
 
 function formatCurrency(n: number, currency = 'MYR') {
-  return `${currency} ${n.toFixed(2)}`;
+  return `${currency} ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function TotalsDisplay({ totals }: { totals: Record<string, number> }) {

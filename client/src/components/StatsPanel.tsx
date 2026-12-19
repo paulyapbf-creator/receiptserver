@@ -23,8 +23,8 @@ export default function StatsPanel({ stats }: Props) {
       {/* Summary Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <StatCard label="Total Receipts" value={stats.totalCount.toLocaleString()} />
-        <StatCard label="This Month" value={`${stats.thisMonthCount} receipts`} sub={`RM ${stats.thisMonthAmount.toFixed(2)}`} />
-        <StatCard label="Avg per Receipt" value={`RM ${stats.avgAmount.toFixed(2)}`} />
+        <StatCard label="This Month" value={`${stats.thisMonthCount} receipts`} sub={`RM ${stats.thisMonthAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} />
+        <StatCard label="Avg per Receipt" value={`RM ${stats.avgAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} />
         <div className="card p-5">
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">By Status</p>
           {Object.entries(stats.byStatus || {}).map(([s, n]) => (
@@ -44,7 +44,7 @@ export default function StatsPanel({ stats }: Props) {
             {Object.entries(stats.byCurrency).map(([cur, total]) => (
               <div key={cur} className="text-center">
                 <p className="text-xs text-gray-400">{cur}</p>
-                <p className="text-xl font-bold text-primary-800">{total.toFixed(2)}</p>
+                <p className="text-xl font-bold text-primary-800">{total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
               </div>
             ))}
           </div>
@@ -66,7 +66,7 @@ export default function StatsPanel({ stats }: Props) {
                   <div className="flex justify-between text-sm mb-1">
                     <span className="font-medium text-gray-700">{row.month}</span>
                     <div className="text-right">
-                      <span className="font-semibold text-primary-800">RM {row.total.toFixed(2)}</span>
+                      <span className="font-semibold text-primary-800">RM {row.total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       <span className="text-gray-400 text-xs ml-2">{row.count} receipts</span>
                     </div>
                   </div>
@@ -98,7 +98,7 @@ export default function StatsPanel({ stats }: Props) {
                     <div className="flex justify-between items-baseline gap-2 mb-1">
                       <span className="text-sm font-medium text-gray-700 truncate">{row.merchant_name}</span>
                       <span className="text-sm font-semibold text-primary-800 whitespace-nowrap">
-                        RM {row.total.toFixed(2)}
+                        RM {row.total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
                     </div>
                     <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
