@@ -67,6 +67,9 @@ export default function ReceiptDetail({ receipt, onClose, onDeleted, onUpdated }
     setAssignError('');
   }, [receipt.id]);
 
+  // Reset image error when cloudinaryUrl updates (e.g. after lazy-load fetch)
+  useEffect(() => { setImgError(false); }, [receipt.cloudinaryUrl]);
+
   const handleSaveAssign = async () => {
     if ((assignType === 'trip' || assignType === 'local') && !assignRefId) {
       setAssignError('Please select a destination.');
