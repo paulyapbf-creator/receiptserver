@@ -51,11 +51,12 @@ function ReceiptSelector({ onAdd, onClose, excludeIds }: ReceiptSelectorProps) {
 
   const filtered = receipts.filter(r => {
     if (excludeIds.has(r.id)) return false;
-    if (r.status !== 'unassigned') return false;
     if (!q) return true;
     const lq = q.toLowerCase();
     return r.merchantName.toLowerCase().includes(lq) || r.description.toLowerCase().includes(lq) || r.date.includes(lq);
   });
+
+  const selectable = filtered.filter(r => r.status === 'unassigned');
 
   const toggleOne = (id: number) => {
     setSelected(s => {
@@ -66,10 +67,10 @@ function ReceiptSelector({ onAdd, onClose, excludeIds }: ReceiptSelectorProps) {
   };
 
   const toggleAll = () => {
-    if (selected.size === filtered.length) {
+    if (selected.size === selectable.length) {
       setSelected(new Set());
     } else {
-      setSelected(new Set(filtered.map(r => r.id)));
+      setSelected(new Set(selectable.map(r => r.id)));
     }
   };
 
@@ -78,8 +79,8 @@ function ReceiptSelector({ onAdd, onClose, excludeIds }: ReceiptSelectorProps) {
     if (toAdd.length > 0) onAdd(toAdd);
   };
 
-  const allChecked = filtered.length > 0 && selected.size === filtered.length;
-  const someChecked = selected.size > 0 && selected.size < filtered.length;
+  const allChecked = selectable.length > 0 && selected.size === selectable.length;
+  const someChecked = selected.size > 0 && selected.size < selectable.length;
 
   return (
     <div className="border border-primary-200 rounded-lg bg-white mt-3 overflow-hidden shadow-sm">
@@ -101,7 +102,7 @@ function ReceiptSelector({ onAdd, onClose, excludeIds }: ReceiptSelectorProps) {
         {!loading && filtered.length === 0 && (
           <p className="text-gray-400 text-sm p-3 text-center">No receipts found</p>
         )}
-        {!loading && filtered.length > 0 && (
+        {!loading && selectable.length > 0 && (
           <div className="flex items-center gap-3 px-3 py-2 bg-gray-50 border-b border-gray-100">
             <input
               type="checkbox"
@@ -110,31 +111,40 @@ function ReceiptSelector({ onAdd, onClose, excludeIds }: ReceiptSelectorProps) {
               ref={el => { if (el) el.indeterminate = someChecked; }}
               onChange={toggleAll}
             />
-            <span className="text-xs text-gray-500 flex-1">Select all ({filtered.length})</span>
+            <span className="text-xs text-gray-500 flex-1">Select all unassigned ({selectable.length})</span>
           </div>
         )}
-        {filtered.map(r => (
-          <div
-            key={r.id}
-            className={`flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-gray-50 ${selected.has(r.id) ? 'bg-primary-50' : ''}`}
-            onClick={() => toggleOne(r.id)}
-          >
-            <input
-              type="checkbox"
-              className="h-4 w-4 rounded border-gray-300 text-primary-700 shrink-0"
-              checked={selected.has(r.id)}
-              onChange={() => toggleOne(r.id)}
-              onClick={e => e.stopPropagation()}
-            />
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium truncate">{r.merchantName || '(no merchant)'}</p>
-              <p className="text-xs text-gray-400">{formatDate(r.date)} · {r.description || '-'}</p>
+        {filtered.map(r => {
+          const isAssigned = r.status !== 'unassigned';
+          return (
+            <div
+              key={r.id}
+              className={`flex items-center gap-3 px-3 py-2 ${isAssigned ? 'opacity-50 cursor-not-allowed bg-gray-50' : `cursor-pointer hover:bg-gray-50 ${selected.has(r.id) ? 'bg-primary-50' : ''}`}`}
+              onClick={() => { if (!isAssigned) toggleOne(r.id); }}
+            >
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded border-gray-300 text-primary-700 shrink-0"
+                checked={selected.has(r.id)}
+                disabled={isAssigned}
+                onChange={() => toggleOne(r.id)}
+                onClick={e => e.stopPropagation()}
+              />
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium truncate">{r.merchantName || '(no merchant)'}</p>
+                <p className="text-xs text-gray-400">{formatDate(r.date)} · {r.description || '-'}</p>
+                {isAssigned && (
+                  <p className="text-xs text-amber-600">
+                    Assigned: {r.status === 'trip' ? (r.trip?.description || 'a trip') : (r.localPeriod?.description || 'a local period')}
+                  </p>
+                )}
+              </div>
+              <span className="text-sm font-semibold text-primary-800 whitespace-nowrap shrink-0">
+                {formatCurrency(r.amount, r.currency)}
+              </span>
             </div>
-            <span className="text-sm font-semibold text-primary-800 whitespace-nowrap shrink-0">
-              {formatCurrency(r.amount, r.currency)}
-            </span>
-          </div>
-        ))}
+          );
+        })}
       </div>
       {selected.size > 0 && (
         <div className="px-3 py-2 border-t border-gray-100 bg-gray-50 flex items-center justify-between">
