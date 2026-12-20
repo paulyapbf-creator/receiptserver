@@ -218,6 +218,9 @@ export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
   const [editorTripId, setEditorTripId]   = useState<number | null>(null);
   const [editorLocalId, setEditorLocalId] = useState<number | null>(null);
   const [printing, setPrinting] = useState(false);
+  const [showPrintOptions, setShowPrintOptions] = useState(false);
+  const [printTripIds, setPrintTripIds]   = useState<Set<number>>(new Set());
+  const [printLocalIds, setPrintLocalIds] = useState<Set<number>>(new Set());
 
   // Trip form state
   const [tripForm, setTripForm]       = useState<TripForm>(EMPTY_TRIP);
@@ -391,13 +394,21 @@ export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
     }
   };
 
+  const openPrintOptions = () => {
+    setPrintTripIds(new Set(trips.map(t => t.id)));
+    setPrintLocalIds(new Set(locals.map(lp => lp.id)));
+    setShowPrintOptions(true);
+  };
+
   const printReport = async () => {
     setPrinting(true);
+    const selectedTrips  = trips.filter(t  => printTripIds.has(t.id));
+    const selectedLocals = locals.filter(lp => printLocalIds.has(lp.id));
     try {
-      // Fetch receipts for all trips and locals in parallel
+      // Fetch receipts for selected trips and locals in parallel
       const [allTripReceipts, allLocalReceipts] = await Promise.all([
-        Promise.all(trips.map(t => getTripReceipts(t.id).then(r => ({ id: t.id, receipts: r.trip.receipts })))),
-        Promise.all(locals.map(lp => getLocalPeriodReceipts(lp.id).then(r => ({ id: lp.id, receipts: r.localPeriod.receipts })))),
+        Promise.all(selectedTrips.map(t => getTripReceipts(t.id).then(r => ({ id: t.id, receipts: r.trip.receipts })))),
+        Promise.all(selectedLocals.map(lp => getLocalPeriodReceipts(lp.id).then(r => ({ id: lp.id, receipts: r.localPeriod.receipts })))),
       ]);
       const tripReceiptsMap: Record<number, ServerReceipt[]> = {};
       allTripReceipts.forEach(x => { tripReceiptsMap[x.id] = x.receipts; });
@@ -419,7 +430,7 @@ export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
           </tr>`).join('');
       };
 
-      const tripSections = trips.map(t => {
+      const tripSections = selectedTrips.map(t => {
         const recs = tripReceiptsMap[t.id] || [];
         return `
           <div class="section">
@@ -433,7 +444,7 @@ export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
           </div>`;
       }).join('');
 
-      const localSections = locals.map(lp => {
+      const localSections = selectedLocals.map(lp => {
         const recs = localReceiptsMap[lp.id] || [];
         return `
           <div class="section">
@@ -467,8 +478,8 @@ export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
         </head><body>
         <h1>Expense Report</h1>
         <div class="generated">Generated: ${now}</div>
-        ${trips.length > 0 ? `<h2>Oversea Trips (${trips.length})</h2>${tripSections}` : ''}
-        ${locals.length > 0 ? `<h2>Local Periods (${locals.length})</h2>${localSections}` : ''}
+        ${selectedTrips.length > 0 ? `<h2>Oversea Trips (${selectedTrips.length})</h2>${tripSections}` : ''}
+        ${selectedLocals.length > 0 ? `<h2>Local Periods (${selectedLocals.length})</h2>${localSections}` : ''}
         </body></html>`;
 
       const w = window.open('', '_blank', 'width=900,height=700');
@@ -501,13 +512,102 @@ export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
           Local ({locals.length})
         </button>
         <button
-          onClick={printReport}
-          disabled={printing || (trips.length === 0 && locals.length === 0)}
+          onClick={openPrintOptions}
+          disabled={trips.length === 0 && locals.length === 0}
           className="ml-auto btn-secondary text-sm px-3 py-2 disabled:opacity-40"
         >
-          {printing ? 'Preparing...' : 'Print Report'}
+          Print Report
         </button>
       </div>
+
+      {/* ── Print options panel ──────────────────────────────────────────── */}
+      {showPrintOptions && (
+        <div className="card p-4 border border-primary-200 space-y-4">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-sm text-gray-800">Select items to print</span>
+            <button onClick={() => setShowPrintOptions(false)} className="text-gray-400 hover:text-gray-600 text-sm">✕</button>
+          </div>
+
+          {trips.length > 0 && (
+            <div>
+              <div className="flex items-center gap-2 mb-2">
+                <input
+                  type="checkbox"
+                  id="all-trips"
+                  className="h-4 w-4 rounded border-gray-300 text-primary-700"
+                  checked={trips.every(t => printTripIds.has(t.id))}
+                  ref={el => { if (el) el.indeterminate = trips.some(t => printTripIds.has(t.id)) && !trips.every(t => printTripIds.has(t.id)); }}
+                  onChange={e => setPrintTripIds(e.target.checked ? new Set(trips.map(t => t.id)) : new Set())}
+                />
+                <label htmlFor="all-trips" className="text-xs font-semibold text-gray-700 cursor-pointer">Oversea Trips</label>
+              </div>
+              <div className="ml-6 space-y-1.5">
+                {trips.map(t => (
+                  <div key={t.id} className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id={`trip-${t.id}`}
+                      className="h-4 w-4 rounded border-gray-300 text-primary-700"
+                      checked={printTripIds.has(t.id)}
+                      onChange={e => setPrintTripIds(s => { const n = new Set(s); e.target.checked ? n.add(t.id) : n.delete(t.id); return n; })}
+                    />
+                    <label htmlFor={`trip-${t.id}`} className="text-xs text-gray-700 cursor-pointer flex-1">
+                      {t.description}
+                      <span className="text-gray-400 ml-1">({formatDate(t.dateFrom)} – {formatDate(t.dateTo)})</span>
+                    </label>
+                    <span className="text-xs text-primary-700 font-medium">{t.receiptCount} receipt{t.receiptCount !== 1 ? 's' : ''}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {locals.length > 0 && (
+            <div>
+              <div className="flex items-center gap-2 mb-2">
+                <input
+                  type="checkbox"
+                  id="all-locals"
+                  className="h-4 w-4 rounded border-gray-300 text-primary-700"
+                  checked={locals.every(lp => printLocalIds.has(lp.id))}
+                  ref={el => { if (el) el.indeterminate = locals.some(lp => printLocalIds.has(lp.id)) && !locals.every(lp => printLocalIds.has(lp.id)); }}
+                  onChange={e => setPrintLocalIds(e.target.checked ? new Set(locals.map(lp => lp.id)) : new Set())}
+                />
+                <label htmlFor="all-locals" className="text-xs font-semibold text-gray-700 cursor-pointer">Local Periods</label>
+              </div>
+              <div className="ml-6 space-y-1.5">
+                {locals.map(lp => (
+                  <div key={lp.id} className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id={`local-${lp.id}`}
+                      className="h-4 w-4 rounded border-gray-300 text-primary-700"
+                      checked={printLocalIds.has(lp.id)}
+                      onChange={e => setPrintLocalIds(s => { const n = new Set(s); e.target.checked ? n.add(lp.id) : n.delete(lp.id); return n; })}
+                    />
+                    <label htmlFor={`local-${lp.id}`} className="text-xs text-gray-700 cursor-pointer flex-1">
+                      {lp.description}
+                      <span className="text-gray-400 ml-1 capitalize">({lp.periodType})</span>
+                    </label>
+                    <span className="text-xs text-primary-700 font-medium">{lp.receiptCount} receipt{lp.receiptCount !== 1 ? 's' : ''}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex gap-2 pt-1 border-t border-gray-100">
+            <button onClick={() => setShowPrintOptions(false)} className="btn-secondary text-sm">Cancel</button>
+            <button
+              onClick={async () => { await printReport(); setShowPrintOptions(false); }}
+              disabled={printing || (printTripIds.size === 0 && printLocalIds.size === 0)}
+              className="btn-primary text-sm disabled:opacity-40"
+            >
+              {printing ? 'Preparing...' : `Print (${printTripIds.size + printLocalIds.size} selected)`}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ── Trips section ─────────────────────────────────────────────────── */}
       {activeSection === 'trips' && (
