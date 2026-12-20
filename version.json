@@ -1,6 +1,6 @@
 {
-  "version": "1.0.70",
-  "releaseNotes": "Fix imgbb backup (now independent of sync); fix subtotal excluded from amount detection",
-  "downloadUrl": "https://github.com/paulyapbf-creator/receiptserver/releases/download/v1.0.70/app-release.apk",
+  "version": "1.0.71",
+  "releaseNotes": "Amount extraction prefers total over subtotal; validate amount is always >= subtotal",
+  "downloadUrl": "https://github.com/paulyapbf-creator/receiptserver/releases/download/v1.0.71/app-release.apk",
   "mandatory": false
 }
