@@ -24,6 +24,60 @@ function formatDateTime(iso: string) {
   return new Date(iso).toLocaleString();
 }
 
+function printReceipt(receipt: ServerReceipt) {
+  const imgUrl = receipt.cloudinaryUrl || receipt.imageUri || '';
+  const assignment = receipt.trip || receipt.localPeriod;
+  const status = receipt.status || 'unassigned';
+  const statusLabel = status === 'trip' ? 'Oversea' : status === 'local' ? 'Local' : 'Unassigned';
+
+  const imgHtml = imgUrl
+    ? imgUrl.startsWith('data:application/pdf')
+      ? `<iframe src="${imgUrl}" style="width:100%;height:500px;border:1px solid #ddd;border-radius:6px;"></iframe>`
+      : `<img src="${imgUrl}" style="max-width:100%;max-height:400px;object-fit:contain;border:1px solid #ddd;border-radius:6px;display:block;margin:0 auto;" />`
+    : '';
+
+  const assignHtml = assignment
+    ? `<tr><td>Assignment</td><td>${assignment.description}${assignment.dateFrom ? ` (${formatDate(assignment.dateFrom)} – ${formatDate(assignment.dateTo)})` : ''}</td></tr>`
+    : '';
+
+  const win = window.open('', '_blank', 'width=800,height=900');
+  if (!win) return;
+  win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Receipt — ${receipt.merchantName}</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 32px; color: #111; }
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    .sub { color: #555; font-size: 13px; margin-bottom: 24px; }
+    .amount { font-size: 36px; font-weight: bold; color: #1B5E20; margin: 16px 0; }
+    .badge { display:inline-block; padding:2px 10px; border-radius:12px; font-size:12px; font-weight:600;
+      background:${status === 'trip' ? '#dbeafe' : status === 'local' ? '#dcfce7' : '#f3f4f6'};
+      color:${status === 'trip' ? '#1e40af' : status === 'local' ? '#166534' : '#374151'}; }
+    table { width:100%; border-collapse:collapse; margin:20px 0; }
+    td { padding:8px 10px; border-bottom:1px solid #eee; font-size:13px; }
+    td:first-child { color:#555; width:140px; font-weight:500; }
+    .img-wrap { text-align:center; margin:20px 0; }
+    .footer { margin-top:32px; font-size:11px; color:#aaa; border-top:1px solid #eee; padding-top:12px; }
+    @media print { body { margin:16px; } }
+  </style></head><body>
+  <h1>Receipt</h1>
+  <div class="sub">Printed on ${new Date().toLocaleString()}</div>
+  <div class="amount">${formatCurrency(receipt.amount, receipt.currency)}</div>
+  <span class="badge">${statusLabel}</span>
+  <table>
+    <tr><td>Merchant</td><td><strong>${receipt.merchantName}</strong></td></tr>
+    <tr><td>Date</td><td>${formatDate(receipt.date)}</td></tr>
+    ${receipt.description ? `<tr><td>Category</td><td>${receipt.description}</td></tr>` : ''}
+    <tr><td>Currency</td><td>${receipt.currency}</td></tr>
+    ${assignHtml}
+    <tr><td>Synced At</td><td>${formatDateTime(receipt.syncedAt)}</td></tr>
+    ${receipt.deviceCreatedAt ? `<tr><td>Device Created</td><td>${formatDateTime(receipt.deviceCreatedAt)}</td></tr>` : ''}
+  </table>
+  ${imgHtml ? `<div class="img-wrap">${imgHtml}</div>` : ''}
+  <div class="footer">ScanReceipt · Source ID #${receipt.sourceId}</div>
+  <script>window.onload = function(){ window.print(); }<\/script>
+  </body></html>`);
+  win.document.close();
+}
+
 const STATUS_COLORS: Record<string, string> = {
   trip:        'bg-blue-100 text-blue-800',
   local:       'bg-green-100 text-green-800',
@@ -311,18 +365,21 @@ export default function ReceiptDetail({ receipt, onClose, onDeleted, onUpdated }
       </div>
 
       {/* Footer */}
-      <div className="px-4 py-3 border-t border-gray-200 flex justify-end gap-2">
-        {confirmDelete ? (
-          <>
-            <span className="text-xs text-red-600 self-center mr-2">Confirm delete?</span>
-            <button onClick={() => setConfirmDelete(false)} className="btn-secondary text-xs">Cancel</button>
-            <button onClick={handleDelete} disabled={deleting} className="btn-danger text-xs">
-              {deleting ? 'Deleting...' : 'Yes, Delete'}
-            </button>
-          </>
-        ) : (
-          <button onClick={handleDelete} className="btn-danger text-xs">Delete</button>
-        )}
+      <div className="px-4 py-3 border-t border-gray-200 flex justify-between gap-2">
+        <button onClick={() => printReceipt(receipt)} className="btn-secondary text-xs">🖨️ Print</button>
+        <div className="flex gap-2">
+          {confirmDelete ? (
+            <>
+              <span className="text-xs text-red-600 self-center mr-2">Confirm delete?</span>
+              <button onClick={() => setConfirmDelete(false)} className="btn-secondary text-xs">Cancel</button>
+              <button onClick={handleDelete} disabled={deleting} className="btn-danger text-xs">
+                {deleting ? 'Deleting...' : 'Yes, Delete'}
+              </button>
+            </>
+          ) : (
+            <button onClick={handleDelete} className="btn-danger text-xs">Delete</button>
+          )}
+        </div>
       </div>
     </div>
   );
