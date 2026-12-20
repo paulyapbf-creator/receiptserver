@@ -217,6 +217,7 @@ export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
   // Receipt editor state
   const [editorTripId, setEditorTripId]   = useState<number | null>(null);
   const [editorLocalId, setEditorLocalId] = useState<number | null>(null);
+  const [printing, setPrinting] = useState(false);
 
   // Trip form state
   const [tripForm, setTripForm]       = useState<TripForm>(EMPTY_TRIP);
@@ -390,12 +391,103 @@ export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
     }
   };
 
+  const printReport = async () => {
+    setPrinting(true);
+    try {
+      // Fetch receipts for all trips and locals in parallel
+      const [allTripReceipts, allLocalReceipts] = await Promise.all([
+        Promise.all(trips.map(t => getTripReceipts(t.id).then(r => ({ id: t.id, receipts: r.trip.receipts })))),
+        Promise.all(locals.map(lp => getLocalPeriodReceipts(lp.id).then(r => ({ id: lp.id, receipts: r.localPeriod.receipts })))),
+      ]);
+      const tripReceiptsMap: Record<number, ServerReceipt[]> = {};
+      allTripReceipts.forEach(x => { tripReceiptsMap[x.id] = x.receipts; });
+      const localReceiptsMap: Record<number, ServerReceipt[]> = {};
+      allLocalReceipts.forEach(x => { localReceiptsMap[x.id] = x.receipts; });
+
+      const fmt = (n: number, cur: string) => `${cur} ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const fmtTotals = (totals: Record<string, number>) =>
+        Object.entries(totals).map(([c, n]) => fmt(n, c)).join(' | ') || 'No receipts';
+
+      const receiptRows = (recs: ServerReceipt[]) => {
+        if (recs.length === 0) return '<tr><td colspan="4" style="color:#999;text-align:center;padding:8px">No receipts</td></tr>';
+        return recs.map(r => `
+          <tr>
+            <td>${formatDate(r.date)}</td>
+            <td>${r.merchantName || '-'}</td>
+            <td>${r.description || '-'}</td>
+            <td style="text-align:right;font-weight:600">${fmt(r.amount, r.currency)}</td>
+          </tr>`).join('');
+      };
+
+      const tripSections = trips.map(t => {
+        const recs = tripReceiptsMap[t.id] || [];
+        return `
+          <div class="section">
+            <div class="section-header">
+              <span>${t.description}</span>
+              <span class="totals">${fmtTotals(t.totals)}</span>
+            </div>
+            <div class="meta">${formatDate(t.dateFrom)} – ${formatDate(t.dateTo)} · ${recs.length} receipt${recs.length !== 1 ? 's' : ''}</div>
+            <table><thead><tr><th>Date</th><th>Merchant</th><th>Category</th><th style="text-align:right">Amount</th></tr></thead>
+            <tbody>${receiptRows(recs)}</tbody></table>
+          </div>`;
+      }).join('');
+
+      const localSections = locals.map(lp => {
+        const recs = localReceiptsMap[lp.id] || [];
+        return `
+          <div class="section">
+            <div class="section-header">
+              <span>${lp.description}</span>
+              <span class="totals">${fmtTotals(lp.totals)}</span>
+            </div>
+            <div class="meta">${lp.periodType.charAt(0).toUpperCase() + lp.periodType.slice(1)} · ${formatDate(lp.dateFrom)} – ${formatDate(lp.dateTo)} · ${recs.length} receipt${recs.length !== 1 ? 's' : ''}</div>
+            <table><thead><tr><th>Date</th><th>Merchant</th><th>Category</th><th style="text-align:right">Amount</th></tr></thead>
+            <tbody>${receiptRows(recs)}</tbody></table>
+          </div>`;
+      }).join('');
+
+      const now = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+
+      const html = `<!DOCTYPE html><html><head><title>Expense Report</title>
+        <style>
+          body { font-family: Arial, sans-serif; font-size: 12px; margin: 24px; color: #111; }
+          h1 { font-size: 18px; margin-bottom: 2px; }
+          .generated { color: #888; font-size: 11px; margin-bottom: 20px; }
+          h2 { font-size: 14px; margin: 20px 0 8px; border-bottom: 2px solid #333; padding-bottom: 4px; }
+          .section { margin-bottom: 20px; }
+          .section-header { display: flex; justify-content: space-between; font-weight: 700; font-size: 13px; background: #f3f4f6; padding: 6px 8px; border-radius: 4px; }
+          .totals { color: #1a56db; }
+          .meta { font-size: 11px; color: #666; margin: 3px 8px 6px; }
+          table { width: 100%; border-collapse: collapse; font-size: 11px; }
+          th { text-align: left; border-bottom: 1px solid #ddd; padding: 4px 6px; color: #555; font-weight: 600; }
+          td { padding: 4px 6px; border-bottom: 1px solid #f0f0f0; }
+          @media print { body { margin: 10px; } }
+        </style>
+        </head><body>
+        <h1>Expense Report</h1>
+        <div class="generated">Generated: ${now}</div>
+        ${trips.length > 0 ? `<h2>Oversea Trips (${trips.length})</h2>${tripSections}` : ''}
+        ${locals.length > 0 ? `<h2>Local Periods (${locals.length})</h2>${localSections}` : ''}
+        </body></html>`;
+
+      const w = window.open('', '_blank', 'width=900,height=700');
+      if (w) {
+        w.document.write(html);
+        w.document.close();
+        setTimeout(() => w.print(), 400);
+      }
+    } finally {
+      setPrinting(false);
+    }
+  };
+
   if (loading) return <div className="card p-8 text-center text-gray-400">Loading...</div>;
 
   return (
     <div className="space-y-4">
       {/* Section toggle */}
-      <div className="flex gap-2">
+      <div className="flex gap-2 items-center">
         <button
           onClick={() => setActiveSection('trips')}
           className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${activeSection === 'trips' ? 'bg-primary-700 text-white' : 'btn-secondary'}`}
@@ -407,6 +499,13 @@ export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
           className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${activeSection === 'local' ? 'bg-primary-700 text-white' : 'btn-secondary'}`}
         >
           Local ({locals.length})
+        </button>
+        <button
+          onClick={printReport}
+          disabled={printing || (trips.length === 0 && locals.length === 0)}
+          className="ml-auto btn-secondary text-sm px-3 py-2 disabled:opacity-40"
+        >
+          {printing ? 'Preparing...' : 'Print Report'}
         </button>
       </div>
 
