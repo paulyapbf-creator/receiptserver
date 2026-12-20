@@ -1,6 +1,6 @@
 {
-  "version": "1.0.71",
-  "releaseNotes": "Amount extraction prefers total over subtotal; validate amount is always >= subtotal",
-  "downloadUrl": "https://github.com/paulyapbf-creator/receiptserver/releases/download/v1.0.71/app-release.apk",
+  "version": "1.0.72",
+  "releaseNotes": "Currency auto-detected from receipt language (Vietnamese→VND, Thai→THB, Japanese→JPY, Korean→KRW, etc.)",
+  "downloadUrl": "https://github.com/paulyapbf-creator/receiptserver/releases/download/v1.0.72/app-release.apk",
   "mandatory": false
 }
