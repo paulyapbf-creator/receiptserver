@@ -221,6 +221,7 @@ export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
   const [showPrintOptions, setShowPrintOptions] = useState(false);
   const [printTripIds, setPrintTripIds]   = useState<Set<number>>(new Set());
   const [printLocalIds, setPrintLocalIds] = useState<Set<number>>(new Set());
+  const [printMode, setPrintMode] = useState<'detailed' | 'summary'>('detailed');
 
   // Trip form state
   const [tripForm, setTripForm]       = useState<TripForm>(EMPTY_TRIP);
@@ -404,83 +405,125 @@ export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
     setPrinting(true);
     const selectedTrips  = trips.filter(t  => printTripIds.has(t.id));
     const selectedLocals = locals.filter(lp => printLocalIds.has(lp.id));
+    const fmt = (n: number, cur: string) => `${cur} ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const fmtTotalsHtml = (totals: Record<string, number>) =>
+      Object.entries(totals).length === 0
+        ? '<span style="color:#999">No receipts</span>'
+        : Object.entries(totals).map(([c, n]) => `<div style="color:#1a56db;font-weight:700">${fmt(n, c)}</div>`).join('');
+    const now = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    const commonStyles = `
+      body { font-family: Arial, sans-serif; font-size: 12px; margin: 24px; color: #111; }
+      h1 { font-size: 18px; margin-bottom: 2px; }
+      .generated { color: #888; font-size: 11px; margin-bottom: 20px; }
+      h2 { font-size: 14px; margin: 20px 0 8px; border-bottom: 2px solid #333; padding-bottom: 4px; }
+      table { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 16px; }
+      th { text-align: left; border-bottom: 1px solid #ddd; padding: 5px 7px; color: #555; font-weight: 600; background: #f9fafb; }
+      td { padding: 5px 7px; border-bottom: 1px solid #f0f0f0; vertical-align: top; }
+      .grand { background: #f3f4f6; font-weight: 700; }
+      @media print { body { margin: 10px; } }`;
+
     try {
-      // Fetch receipts for selected trips and locals in parallel
-      const [allTripReceipts, allLocalReceipts] = await Promise.all([
-        Promise.all(selectedTrips.map(t => getTripReceipts(t.id).then(r => ({ id: t.id, receipts: r.trip.receipts })))),
-        Promise.all(selectedLocals.map(lp => getLocalPeriodReceipts(lp.id).then(r => ({ id: lp.id, receipts: r.localPeriod.receipts })))),
-      ]);
-      const tripReceiptsMap: Record<number, ServerReceipt[]> = {};
-      allTripReceipts.forEach(x => { tripReceiptsMap[x.id] = x.receipts; });
-      const localReceiptsMap: Record<number, ServerReceipt[]> = {};
-      allLocalReceipts.forEach(x => { localReceiptsMap[x.id] = x.receipts; });
+      let html = '';
 
-      const fmt = (n: number, cur: string) => `${cur} ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-      const fmtTotals = (totals: Record<string, number>) =>
-        Object.entries(totals).map(([c, n]) => fmt(n, c)).join(' | ') || 'No receipts';
+      if (printMode === 'summary') {
+        // ── Summary: no receipt fetch needed, use existing totals ──────────
+        // Compute grand totals across all selected
+        const grandTotals: Record<string, number> = {};
+        [...selectedTrips, ...selectedLocals].forEach(item => {
+          Object.entries(item.totals).forEach(([c, n]) => { grandTotals[c] = (grandTotals[c] || 0) + n; });
+        });
 
-      const receiptRows = (recs: ServerReceipt[]) => {
-        if (recs.length === 0) return '<tr><td colspan="4" style="color:#999;text-align:center;padding:8px">No receipts</td></tr>';
-        return recs.map(r => `
+        const tripRows = selectedTrips.map(t => `
           <tr>
-            <td>${formatDate(r.date)}</td>
-            <td>${r.merchantName || '-'}</td>
-            <td>${r.description || '-'}</td>
-            <td style="text-align:right;font-weight:600">${fmt(r.amount, r.currency)}</td>
+            <td><strong>${t.description}</strong></td>
+            <td style="color:#666">${formatDate(t.dateFrom)} – ${formatDate(t.dateTo)}</td>
+            <td style="text-align:center">${t.receiptCount}</td>
+            <td>${fmtTotalsHtml(t.totals)}</td>
           </tr>`).join('');
-      };
 
-      const tripSections = selectedTrips.map(t => {
-        const recs = tripReceiptsMap[t.id] || [];
-        return `
-          <div class="section">
-            <div class="section-header">
-              <span>${t.description}</span>
-              <span class="totals">${fmtTotals(t.totals)}</span>
-            </div>
-            <div class="meta">${formatDate(t.dateFrom)} – ${formatDate(t.dateTo)} · ${recs.length} receipt${recs.length !== 1 ? 's' : ''}</div>
-            <table><thead><tr><th>Date</th><th>Merchant</th><th>Category</th><th style="text-align:right">Amount</th></tr></thead>
-            <tbody>${receiptRows(recs)}</tbody></table>
-          </div>`;
-      }).join('');
+        const localRows = selectedLocals.map(lp => `
+          <tr>
+            <td><strong>${lp.description}</strong><div style="font-size:10px;color:#888;text-transform:capitalize">${lp.periodType}</div></td>
+            <td style="color:#666">${formatDate(lp.dateFrom)} – ${formatDate(lp.dateTo)}</td>
+            <td style="text-align:center">${lp.receiptCount}</td>
+            <td>${fmtTotalsHtml(lp.totals)}</td>
+          </tr>`).join('');
 
-      const localSections = selectedLocals.map(lp => {
-        const recs = localReceiptsMap[lp.id] || [];
-        return `
-          <div class="section">
-            <div class="section-header">
-              <span>${lp.description}</span>
-              <span class="totals">${fmtTotals(lp.totals)}</span>
-            </div>
-            <div class="meta">${lp.periodType.charAt(0).toUpperCase() + lp.periodType.slice(1)} · ${formatDate(lp.dateFrom)} – ${formatDate(lp.dateTo)} · ${recs.length} receipt${recs.length !== 1 ? 's' : ''}</div>
-            <table><thead><tr><th>Date</th><th>Merchant</th><th>Category</th><th style="text-align:right">Amount</th></tr></thead>
-            <tbody>${receiptRows(recs)}</tbody></table>
-          </div>`;
-      }).join('');
+        const grandRow = `
+          <tr class="grand">
+            <td colspan="2">Grand Total (${selectedTrips.length + selectedLocals.length} item${selectedTrips.length + selectedLocals.length !== 1 ? 's' : ''})</td>
+            <td style="text-align:center">${selectedTrips.reduce((s, t) => s + t.receiptCount, 0) + selectedLocals.reduce((s, lp) => s + lp.receiptCount, 0)}</td>
+            <td>${fmtTotalsHtml(grandTotals)}</td>
+          </tr>`;
 
-      const now = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+        html = `<!DOCTYPE html><html><head><title>Expense Summary</title><style>${commonStyles}</style></head><body>
+          <h1>Expense Summary Report</h1>
+          <div class="generated">Generated: ${now}</div>
+          <table>
+            <thead><tr><th>Description</th><th>Period</th><th style="text-align:center">Receipts</th><th>Total</th></tr></thead>
+            <tbody>
+              ${selectedTrips.length > 0 ? `<tr><td colspan="4" style="background:#e8f0fe;font-weight:700;padding:4px 7px;font-size:11px">OVERSEA TRIPS</td></tr>${tripRows}` : ''}
+              ${selectedLocals.length > 0 ? `<tr><td colspan="4" style="background:#e8f0fe;font-weight:700;padding:4px 7px;font-size:11px">LOCAL PERIODS</td></tr>${localRows}` : ''}
+              ${grandRow}
+            </tbody>
+          </table>
+          </body></html>`;
 
-      const html = `<!DOCTYPE html><html><head><title>Expense Report</title>
-        <style>
-          body { font-family: Arial, sans-serif; font-size: 12px; margin: 24px; color: #111; }
-          h1 { font-size: 18px; margin-bottom: 2px; }
-          .generated { color: #888; font-size: 11px; margin-bottom: 20px; }
-          h2 { font-size: 14px; margin: 20px 0 8px; border-bottom: 2px solid #333; padding-bottom: 4px; }
-          .section { margin-bottom: 20px; }
-          .section-header { display: flex; justify-content: space-between; font-weight: 700; font-size: 13px; background: #f3f4f6; padding: 6px 8px; border-radius: 4px; }
-          .totals { color: #1a56db; }
-          .meta { font-size: 11px; color: #666; margin: 3px 8px 6px; }
-          table { width: 100%; border-collapse: collapse; font-size: 11px; }
-          th { text-align: left; border-bottom: 1px solid #ddd; padding: 4px 6px; color: #555; font-weight: 600; }
-          td { padding: 4px 6px; border-bottom: 1px solid #f0f0f0; }
-          @media print { body { margin: 10px; } }
-        </style>
-        </head><body>
-        <h1>Expense Report</h1>
-        <div class="generated">Generated: ${now}</div>
-        ${selectedTrips.length > 0 ? `<h2>Oversea Trips (${selectedTrips.length})</h2>${tripSections}` : ''}
-        ${selectedLocals.length > 0 ? `<h2>Local Periods (${selectedLocals.length})</h2>${localSections}` : ''}
-        </body></html>`;
+      } else {
+        // ── Detailed: fetch receipts ───────────────────────────────────────
+        const [allTripReceipts, allLocalReceipts] = await Promise.all([
+          Promise.all(selectedTrips.map(t => getTripReceipts(t.id).then(r => ({ id: t.id, receipts: r.trip.receipts })))),
+          Promise.all(selectedLocals.map(lp => getLocalPeriodReceipts(lp.id).then(r => ({ id: lp.id, receipts: r.localPeriod.receipts })))),
+        ]);
+        const tripReceiptsMap: Record<number, ServerReceipt[]> = {};
+        allTripReceipts.forEach(x => { tripReceiptsMap[x.id] = x.receipts; });
+        const localReceiptsMap: Record<number, ServerReceipt[]> = {};
+        allLocalReceipts.forEach(x => { localReceiptsMap[x.id] = x.receipts; });
+
+        const receiptRows = (recs: ServerReceipt[]) => {
+          if (recs.length === 0) return '<tr><td colspan="4" style="color:#999;text-align:center;padding:8px">No receipts</td></tr>';
+          return recs.map(r => `
+            <tr>
+              <td>${formatDate(r.date)}</td>
+              <td>${r.merchantName || '-'}</td>
+              <td>${r.description || '-'}</td>
+              <td style="text-align:right;font-weight:600">${fmt(r.amount, r.currency)}</td>
+            </tr>`).join('');
+        };
+
+        const tripSections = selectedTrips.map(t => {
+          const recs = tripReceiptsMap[t.id] || [];
+          return `
+            <div style="margin-bottom:20px">
+              <div style="display:flex;justify-content:space-between;font-weight:700;font-size:13px;background:#f3f4f6;padding:6px 8px;border-radius:4px">
+                <span>${t.description}</span><span style="color:#1a56db">${Object.entries(t.totals).map(([c,n])=>fmt(n,c)).join(' | ') || '-'}</span>
+              </div>
+              <div style="font-size:11px;color:#666;margin:3px 8px 6px">${formatDate(t.dateFrom)} – ${formatDate(t.dateTo)} · ${recs.length} receipt${recs.length !== 1 ? 's' : ''}</div>
+              <table><thead><tr><th>Date</th><th>Merchant</th><th>Category</th><th style="text-align:right">Amount</th></tr></thead>
+              <tbody>${receiptRows(recs)}</tbody></table>
+            </div>`;
+        }).join('');
+
+        const localSections = selectedLocals.map(lp => {
+          const recs = localReceiptsMap[lp.id] || [];
+          return `
+            <div style="margin-bottom:20px">
+              <div style="display:flex;justify-content:space-between;font-weight:700;font-size:13px;background:#f3f4f6;padding:6px 8px;border-radius:4px">
+                <span>${lp.description}</span><span style="color:#1a56db">${Object.entries(lp.totals).map(([c,n])=>fmt(n,c)).join(' | ') || '-'}</span>
+              </div>
+              <div style="font-size:11px;color:#666;margin:3px 8px 6px;text-transform:capitalize">${lp.periodType} · ${formatDate(lp.dateFrom)} – ${formatDate(lp.dateTo)} · ${recs.length} receipt${recs.length !== 1 ? 's' : ''}</div>
+              <table><thead><tr><th>Date</th><th>Merchant</th><th>Category</th><th style="text-align:right">Amount</th></tr></thead>
+              <tbody>${receiptRows(recs)}</tbody></table>
+            </div>`;
+        }).join('');
+
+        html = `<!DOCTYPE html><html><head><title>Expense Report</title><style>${commonStyles}</style></head><body>
+          <h1>Expense Report</h1>
+          <div class="generated">Generated: ${now}</div>
+          ${selectedTrips.length > 0 ? `<h2>Oversea Trips (${selectedTrips.length})</h2>${tripSections}` : ''}
+          ${selectedLocals.length > 0 ? `<h2>Local Periods (${selectedLocals.length})</h2>${localSections}` : ''}
+          </body></html>`;
+      }
 
       const w = window.open('', '_blank', 'width=900,height=700');
       if (w) {
@@ -526,6 +569,22 @@ export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
           <div className="flex items-center justify-between">
             <span className="font-semibold text-sm text-gray-800">Select items to print</span>
             <button onClick={() => setShowPrintOptions(false)} className="text-gray-400 hover:text-gray-600 text-sm">✕</button>
+          </div>
+
+          {/* Report type */}
+          <div className="flex gap-1 p-1 bg-gray-100 rounded-lg w-fit">
+            <button
+              onClick={() => setPrintMode('summary')}
+              className={`px-3 py-1 rounded text-xs font-medium transition-colors ${printMode === 'summary' ? 'bg-white shadow text-primary-800' : 'text-gray-500 hover:text-gray-700'}`}
+            >
+              Summary
+            </button>
+            <button
+              onClick={() => setPrintMode('detailed')}
+              className={`px-3 py-1 rounded text-xs font-medium transition-colors ${printMode === 'detailed' ? 'bg-white shadow text-primary-800' : 'text-gray-500 hover:text-gray-700'}`}
+            >
+              Detailed
+            </button>
           </div>
 
           {trips.length > 0 && (
