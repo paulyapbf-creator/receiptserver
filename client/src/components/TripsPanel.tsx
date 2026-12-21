@@ -60,7 +60,8 @@ function ReceiptEditor({ assignedIds, onSave, onClose }: ReceiptEditorProps) {
     return r.merchantName.toLowerCase().includes(lq) || r.description.toLowerCase().includes(lq) || r.date.includes(lq);
   });
 
-  const selectable = filtered.filter(r => assignedIds.has(r.id) || r.status === 'unassigned');
+  // All receipts are selectable — assigned-elsewhere ones show an info label
+  const selectable = filtered;
 
   const toggleOne = (id: number) => {
     setSelected(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -118,30 +119,29 @@ function ReceiptEditor({ assignedIds, onSave, onClose }: ReceiptEditorProps) {
           </div>
         )}
         {filtered.map(r => {
-          const isHere    = assignedIds.has(r.id);
-          const isOther   = !isHere && r.status !== 'unassigned';
-          const canToggle = !isOther;
+          const isHere  = assignedIds.has(r.id);
+          const isOther = !isHere && r.status !== 'unassigned';
+          const otherName = isOther
+            ? (r.status === 'trip' ? (r.trip?.description || 'a trip') : (r.localPeriod?.description || 'a local period'))
+            : null;
           return (
             <div
               key={r.id}
-              className={`flex items-center gap-3 px-3 py-2 ${isOther ? 'opacity-40 cursor-not-allowed bg-gray-50' : `cursor-pointer hover:bg-gray-50 ${selected.has(r.id) ? 'bg-primary-50' : ''}`}`}
-              onClick={() => { if (canToggle) toggleOne(r.id); }}
+              className={`flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-gray-50 ${selected.has(r.id) ? 'bg-primary-50' : ''}`}
+              onClick={() => toggleOne(r.id)}
             >
               <input
                 type="checkbox"
                 className="h-4 w-4 rounded border-gray-300 text-primary-700 shrink-0"
                 checked={selected.has(r.id)}
-                disabled={isOther}
                 onChange={() => toggleOne(r.id)}
                 onClick={e => e.stopPropagation()}
               />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium truncate">{r.merchantName || '(no merchant)'}</p>
                 <p className="text-xs text-gray-400">{formatDate(r.date)} · {r.description || '-'}</p>
-                {isOther && (
-                  <p className="text-xs text-amber-600">
-                    Assigned to: {r.status === 'trip' ? (r.trip?.description || 'a trip') : (r.localPeriod?.description || 'a local period')}
-                  </p>
+                {otherName && (
+                  <p className="text-xs text-amber-600">Currently in: {otherName}</p>
                 )}
               </div>
               <span className="text-sm font-semibold text-primary-800 whitespace-nowrap shrink-0">
