@@ -1,6 +1,6 @@
 {
-  "version": "1.0.75",
-  "releaseNotes": "Fix sync 413 error: strip base64 image data from sync payload",
+  "version": "1.0.81",
+  "releaseNotes": "Web dashboard: unified Trips+Local list with Oversea/Others/Local filter, type badges, prev/next navigation between trips",
   "downloadUrl": "https://github.com/paulyapbf-creator/receiptserver/releases/download/v1.0.75/app-release.apk",
   "mandatory": false
 }
