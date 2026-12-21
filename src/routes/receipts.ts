@@ -81,14 +81,13 @@ router.post('/sync', async (req: Request, res: Response) => {
         const serverTripId  = item.tripId  != null ? (tripMap.get(item.tripId)   ?? null) : null;
         const serverLocalId = item.localId != null ? (localMap.get(item.localId) ?? null) : null;
         const status = item.status || (serverTripId ? 'trip' : serverLocalId ? 'local' : 'unassigned');
-        const data = {
+        const baseData = {
           date:            item.date,
           merchantName:    item.merchantName,
           description:     item.description  || '',
           amount:          item.amount        ?? 0,
           currency:        item.currency      || 'MYR',
           imageUri:        item.imageUri      || '',
-          cloudinaryUrl:   item.cloudinaryUrl || '',
           ocrHash:         item.ocrHash       || '',
           rawOcrText:      item.rawOcrText    || '',
           status,
@@ -97,10 +96,16 @@ router.post('/sync', async (req: Request, res: Response) => {
           syncedAt:        now,
           deviceCreatedAt: item.createdAt     || '',
         };
+        // Only overwrite cloudinaryUrl on the server if the client sent a non-empty value.
+        // This prevents stripping stored images when the mobile strips data URIs from the payload.
+        const createData = { ...baseData, cloudinaryUrl: item.cloudinaryUrl || '' };
+        const updateData = item.cloudinaryUrl
+          ? { ...baseData, cloudinaryUrl: item.cloudinaryUrl }
+          : baseData;
         return prisma.receipt.upsert({
           where:  { sourceId: item.id ?? 0 },
-          update: data,
-          create: { sourceId: item.id ?? 0, ...data },
+          update: updateData,
+          create: { sourceId: item.id ?? 0, ...createData },
         });
       })
     );
