@@ -23,6 +23,7 @@ export interface ServerTrip {
   id: number;
   sourceId: number;
   description: string;
+  tripType: string; // "oversea" | "others"
   dateFrom: string;
   dateTo: string;
   receiptCount: number;

@@ -47,10 +47,11 @@ router.post('/sync', async (req: Request, res: Response) => {
   try {
     // 1. Upsert trips
     for (const t of trips) {
+      const tripType = (t as { tripType?: string }).tripType || 'oversea';
       await prisma.trip.upsert({
         where:  { sourceId: t.id },
-        update: { description: t.description, dateFrom: t.dateFrom || '', dateTo: t.dateTo || '', syncedAt: now },
-        create: { sourceId: t.id, description: t.description, dateFrom: t.dateFrom || '', dateTo: t.dateTo || '', syncedAt: now },
+        update: { description: t.description, tripType, dateFrom: t.dateFrom || '', dateTo: t.dateTo || '', syncedAt: now },
+        create: { sourceId: t.id, description: t.description, tripType, dateFrom: t.dateFrom || '', dateTo: t.dateTo || '', syncedAt: now },
       });
     }
 

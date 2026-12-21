@@ -38,11 +38,11 @@ export async function getTripReceipts(id: number): Promise<{ trip: ServerTrip & 
   return apiFetch(`/trips/${id}/receipts`);
 }
 
-export async function createTrip(data: { description: string; dateFrom: string; dateTo: string }): Promise<{ trip: ServerTrip }> {
+export async function createTrip(data: { description: string; tripType: string; dateFrom: string; dateTo: string }): Promise<{ trip: ServerTrip }> {
   return apiFetch('/trips', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
 }
 
-export async function updateTrip(id: number, data: { description: string; dateFrom: string; dateTo: string }): Promise<{ trip: ServerTrip }> {
+export async function updateTrip(id: number, data: { description: string; tripType: string; dateFrom: string; dateTo: string }): Promise<{ trip: ServerTrip }> {
   return apiFetch(`/trips/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
 }
 

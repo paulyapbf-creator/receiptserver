@@ -42,11 +42,11 @@ router.get('/:id/receipts', async (req: Request, res: Response) => {
 
 // ─── POST /api/trips ──────────────────────────────────────────────────────────
 router.post('/', async (req: Request, res: Response) => {
-  const { description, dateFrom, dateTo } = req.body;
+  const { description, tripType, dateFrom, dateTo } = req.body;
   if (!description) { res.status(400).json({ error: 'description is required' }); return; }
   try {
     const trip = await prisma.trip.create({
-      data: { sourceId: -(Math.floor(Math.random() * 2000000000) + 1), description, dateFrom: dateFrom || '', dateTo: dateTo || '', syncedAt: '' },
+      data: { sourceId: -(Math.floor(Math.random() * 2000000000) + 1), description, tripType: tripType || 'oversea', dateFrom: dateFrom || '', dateTo: dateTo || '', syncedAt: '' },
     });
     res.json({ trip });
   } catch (e: unknown) { res.status(500).json({ error: e instanceof Error ? e.message : 'Create failed' }); }
@@ -56,12 +56,13 @@ router.post('/', async (req: Request, res: Response) => {
 router.patch('/:id', async (req: Request, res: Response) => {
   const id = parseInt(req.params.id);
   if (isNaN(id)) { res.status(400).json({ error: 'Invalid ID' }); return; }
-  const { description, dateFrom, dateTo } = req.body;
+  const { description, tripType, dateFrom, dateTo } = req.body;
   try {
     const trip = await prisma.trip.update({
       where: { id },
       data: {
         ...(description !== undefined && { description }),
+        ...(tripType !== undefined && { tripType }),
         ...(dateFrom !== undefined && { dateFrom }),
         ...(dateTo !== undefined && { dateTo }),
       },

@@ -32,6 +32,7 @@ model Trip {
   id          Int       @id @default(autoincrement())
   sourceId    Int       @unique @default(0)
   description String
+  tripType    String    @default("oversea") // "oversea" | "others"
   dateFrom    String    @default("")
   dateTo      String    @default("")
   syncedAt    String    @default("")
