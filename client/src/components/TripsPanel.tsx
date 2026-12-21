@@ -60,8 +60,8 @@ function ReceiptEditor({ assignedIds, onSave, onClose }: ReceiptEditorProps) {
     return r.merchantName.toLowerCase().includes(lq) || r.description.toLowerCase().includes(lq) || r.date.includes(lq);
   });
 
-  // All receipts are selectable — assigned-elsewhere ones show an info label
-  const selectable = filtered;
+  // Selectable = already in this group OR unassigned; others are view-only
+  const selectable = filtered.filter(r => assignedIds.has(r.id) || r.status === 'unassigned');
 
   const toggleOne = (id: number) => {
     setSelected(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -119,21 +119,23 @@ function ReceiptEditor({ assignedIds, onSave, onClose }: ReceiptEditorProps) {
           </div>
         )}
         {filtered.map(r => {
-          const isHere  = assignedIds.has(r.id);
-          const isOther = !isHere && r.status !== 'unassigned';
+          const isHere    = assignedIds.has(r.id);
+          const isOther   = !isHere && r.status !== 'unassigned';
+          const canToggle = !isOther;
           const otherName = isOther
             ? (r.status === 'trip' ? (r.trip?.description || 'a trip') : (r.localPeriod?.description || 'a local period'))
             : null;
           return (
             <div
               key={r.id}
-              className={`flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-gray-50 ${selected.has(r.id) ? 'bg-primary-50' : ''}`}
-              onClick={() => toggleOne(r.id)}
+              className={`flex items-center gap-3 px-3 py-2 ${isOther ? 'opacity-50 cursor-not-allowed bg-gray-50' : `cursor-pointer hover:bg-gray-50 ${selected.has(r.id) ? 'bg-primary-50' : ''}`}`}
+              onClick={() => { if (canToggle) toggleOne(r.id); }}
             >
               <input
                 type="checkbox"
                 className="h-4 w-4 rounded border-gray-300 text-primary-700 shrink-0"
                 checked={selected.has(r.id)}
+                disabled={isOther}
                 onChange={() => toggleOne(r.id)}
                 onClick={e => e.stopPropagation()}
               />
@@ -141,7 +143,7 @@ function ReceiptEditor({ assignedIds, onSave, onClose }: ReceiptEditorProps) {
                 <p className="text-sm font-medium truncate">{r.merchantName || '(no merchant)'}</p>
                 <p className="text-xs text-gray-400">{formatDate(r.date)} · {r.description || '-'}</p>
                 {otherName && (
-                  <p className="text-xs text-amber-600">Currently in: {otherName}</p>
+                  <p className="text-xs text-amber-600">In: {otherName}</p>
                 )}
               </div>
               <span className="text-sm font-semibold text-primary-800 whitespace-nowrap shrink-0">
@@ -431,6 +433,34 @@ export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
     } catch (e: unknown) {
       alert(e instanceof Error ? e.message : 'Delete failed');
     }
+  };
+
+  // ── Convert between types ─────────────────────────────────────────────────
+
+  const convertToTrip = async (local: ServerLocalPeriod, tripType: string) => {
+    if (!window.confirm(`Convert "${local.description}" to a ${tripType} trip? All receipts will be moved.`)) return;
+    try {
+      const { trip } = await createTrip({ description: local.description, tripType, dateFrom: local.dateFrom, dateTo: local.dateTo });
+      const { localPeriod } = await getLocalPeriodReceipts(local.id);
+      await Promise.all(localPeriod.receipts.map(r => assignReceipt(r.id, 'trip', trip.id)));
+      await deleteLocalPeriod(local.id);
+      if (expandedKey === `local-${local.id}`) setExpandedKey(null);
+      await loadAll();
+      onRefresh?.();
+    } catch { alert('Failed to convert.'); }
+  };
+
+  const convertToLocal = async (trip: ServerTrip) => {
+    if (!window.confirm(`Convert "${trip.description}" to a local period? All receipts will be moved.`)) return;
+    try {
+      const { localPeriod } = await createLocalPeriod({ description: trip.description, periodType: 'monthly', dateFrom: trip.dateFrom, dateTo: trip.dateTo });
+      const { trip: tripWithReceipts } = await getTripReceipts(trip.id);
+      await Promise.all(tripWithReceipts.receipts.map(r => assignReceipt(r.id, 'local', localPeriod.id)));
+      await deleteTrip(trip.id);
+      if (expandedKey === `trip-${trip.id}`) setExpandedKey(null);
+      await loadAll();
+      onRefresh?.();
+    } catch { alert('Failed to convert.'); }
   };
 
   // ── New button ────────────────────────────────────────────────────────────
@@ -874,6 +904,26 @@ export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
                   </div>
                 </button>
                 <div className="flex gap-1 shrink-0">
+                  {isTrip ? (
+                    <button
+                      onClick={() => convertToLocal(item as ServerTrip)}
+                      className="p-1.5 text-gray-400 hover:text-blue-700 hover:bg-blue-50 rounded transition-colors text-xs"
+                      title="Convert to Local Period"
+                    >→ Local</button>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => convertToTrip(item as ServerLocalPeriod, 'oversea')}
+                        className="p-1.5 text-gray-400 hover:text-green-700 hover:bg-green-50 rounded transition-colors text-xs"
+                        title="Convert to Oversea Trip"
+                      >→ Oversea</button>
+                      <button
+                        onClick={() => convertToTrip(item as ServerLocalPeriod, 'others')}
+                        className="p-1.5 text-gray-400 hover:text-orange-700 hover:bg-orange-50 rounded transition-colors text-xs"
+                        title="Convert to Others Trip"
+                      >→ Others</button>
+                    </>
+                  )}
                   <button
                     onClick={() => isTrip ? openEditTrip(item as ServerTrip) : openEditLocal(item as ServerLocalPeriod)}
                     className="p-1.5 text-gray-400 hover:text-primary-700 hover:bg-gray-100 rounded transition-colors text-xs"
