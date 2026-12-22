@@ -199,6 +199,30 @@ router.get('/:id', async (req: Request, res: Response) => {
   res.json(receipt);
 });
 
+// ─── PATCH /api/receipts/:id ─────────────────────────────────────────────────
+router.patch('/:id', async (req: Request, res: Response) => {
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) { res.status(400).json({ error: 'Invalid ID' }); return; }
+  const { date, merchantName, description, amount, currency } = req.body as {
+    date?: string; merchantName?: string; description?: string; amount?: number; currency?: string;
+  };
+  try {
+    const receipt = await prisma.receipt.update({
+      where: { id },
+      data: {
+        ...(date        !== undefined && { date }),
+        ...(merchantName !== undefined && { merchantName }),
+        ...(description !== undefined && { description }),
+        ...(amount      !== undefined && { amount: Number(amount) }),
+        ...(currency    !== undefined && { currency }),
+      },
+    });
+    res.json({ receipt });
+  } catch {
+    res.status(404).json({ error: 'Receipt not found' });
+  }
+});
+
 // ─── PATCH /api/receipts/:id/assign ──────────────────────────────────────────
 router.patch('/:id/assign', async (req: Request, res: Response) => {
   const id = parseInt(req.params.id);

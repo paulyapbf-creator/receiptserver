@@ -3,7 +3,7 @@ import {
   getTrips, getLocalPeriods, getTripReceipts, getLocalPeriodReceipts,
   createTrip, updateTrip, deleteTrip,
   createLocalPeriod, updateLocalPeriod, deleteLocalPeriod,
-  getReceipts, assignReceipt,
+  getReceipts, assignReceipt, updateReceipt,
 } from '../api';
 import type { ServerTrip, ServerLocalPeriod, ServerReceipt } from '../types';
 
@@ -174,10 +174,43 @@ function ReceiptEditor({ assignedIds, onSave, onClose }: ReceiptEditorProps) {
   );
 }
 
-// ── Receipt list (view-only) ──────────────────────────────────────────────────
+// ── Receipt list with inline editing ─────────────────────────────────────────
 
-function ReceiptMiniList({ receipts }: { receipts: ServerReceipt[] }) {
+type ReceiptEditForm = { date: string; merchantName: string; description: string; amount: string; currency: string };
+
+function ReceiptMiniList({ receipts, onUpdated }: { receipts: ServerReceipt[]; onUpdated: (r: ServerReceipt) => void }) {
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [form, setForm]           = useState<ReceiptEditForm>({ date: '', merchantName: '', description: '', amount: '', currency: '' });
+  const [saving, setSaving]       = useState(false);
+  const [error, setError]         = useState('');
+
+  const startEdit = (r: ServerReceipt) => {
+    setEditingId(r.id);
+    setForm({ date: r.date, merchantName: r.merchantName, description: r.description || '', amount: String(r.amount), currency: r.currency || 'MYR' });
+    setError('');
+  };
+
+  const handleSave = async () => {
+    if (!editingId) return;
+    const amt = parseFloat(form.amount);
+    if (!form.merchantName.trim()) { setError('Merchant name is required'); return; }
+    if (isNaN(amt) || amt < 0)     { setError('Invalid amount'); return; }
+    setSaving(true); setError('');
+    try {
+      const { receipt } = await updateReceipt(editingId, { date: form.date, merchantName: form.merchantName.trim(), description: form.description.trim(), amount: amt, currency: form.currency.trim().toUpperCase() });
+      onUpdated(receipt);
+      setEditingId(null);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Save failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const setF = (k: keyof ReceiptEditForm, v: string) => setForm(f => ({ ...f, [k]: v }));
+
   if (receipts.length === 0) return <p className="text-gray-400 text-sm py-4 text-center">No receipts</p>;
+
   return (
     <table className="w-full text-sm mt-2">
       <thead>
@@ -186,16 +219,54 @@ function ReceiptMiniList({ receipts }: { receipts: ServerReceipt[] }) {
           <th className="text-left py-1 text-gray-500 font-medium text-xs">Merchant</th>
           <th className="text-left py-1 text-gray-500 font-medium text-xs">Category</th>
           <th className="text-right py-1 text-gray-500 font-medium text-xs">Amount</th>
+          <th className="w-10"/>
         </tr>
       </thead>
       <tbody className="divide-y divide-gray-50">
         {receipts.map(r => (
-          <tr key={r.id}>
-            <td className="py-1.5 text-xs text-gray-500 whitespace-nowrap">{formatDate(r.date)}</td>
-            <td className="py-1.5 text-xs font-medium max-w-48 truncate">{r.merchantName}</td>
-            <td className="py-1.5 text-xs text-gray-400 truncate">{r.description || '-'}</td>
-            <td className="py-1.5 text-xs text-right font-semibold text-primary-800 whitespace-nowrap">{formatCurrency(r.amount, r.currency)}</td>
-          </tr>
+          editingId === r.id ? (
+            <tr key={r.id} className="bg-primary-50">
+              <td colSpan={5} className="py-2 px-1">
+                <div className="grid grid-cols-2 gap-2 mb-2">
+                  <div>
+                    <label className="text-[10px] text-gray-500 block mb-0.5">Date</label>
+                    <input type="date" className="input text-xs py-1" value={form.date} onChange={e => setF('date', e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-gray-500 block mb-0.5">Currency</label>
+                    <input className="input text-xs py-1" value={form.currency} onChange={e => setF('currency', e.target.value)} maxLength={5} />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="text-[10px] text-gray-500 block mb-0.5">Merchant *</label>
+                    <input className="input text-xs py-1" value={form.merchantName} onChange={e => setF('merchantName', e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-gray-500 block mb-0.5">Category</label>
+                    <input className="input text-xs py-1" value={form.description} onChange={e => setF('description', e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-gray-500 block mb-0.5">Amount *</label>
+                    <input type="number" step="0.01" min="0" className="input text-xs py-1" value={form.amount} onChange={e => setF('amount', e.target.value)} />
+                  </div>
+                </div>
+                {error && <p className="text-xs text-red-600 mb-1">{error}</p>}
+                <div className="flex gap-2">
+                  <button onClick={handleSave} disabled={saving} className="btn-primary text-xs py-1 px-3">{saving ? 'Saving…' : 'Save'}</button>
+                  <button onClick={() => setEditingId(null)} className="btn-secondary text-xs py-1 px-3">Cancel</button>
+                </div>
+              </td>
+            </tr>
+          ) : (
+            <tr key={r.id} className="hover:bg-gray-50 group">
+              <td className="py-1.5 text-xs text-gray-500 whitespace-nowrap">{formatDate(r.date)}</td>
+              <td className="py-1.5 text-xs font-medium max-w-48 truncate">{r.merchantName}</td>
+              <td className="py-1.5 text-xs text-gray-400 truncate">{r.description || '-'}</td>
+              <td className="py-1.5 text-xs text-right font-semibold text-primary-800 whitespace-nowrap">{formatCurrency(r.amount, r.currency)}</td>
+              <td className="py-1.5 text-right">
+                <button onClick={() => startEdit(r)} className="text-[10px] text-gray-300 group-hover:text-primary-600 hover:underline transition-colors">Edit</button>
+              </td>
+            </tr>
+          )
         ))}
       </tbody>
     </table>
@@ -967,7 +1038,16 @@ export default function TripsPanel({ onRefresh }: { onRefresh?: () => void }) {
                       />
                     ) : (
                       <>
-                        <ReceiptMiniList receipts={receipts} />
+                        <ReceiptMiniList
+                          receipts={receipts}
+                          onUpdated={updated => {
+                            if (isTrip) {
+                              setTripReceipts(m => ({ ...m, [item.id]: m[item.id]?.map(r => r.id === updated.id ? { ...r, ...updated } : r) || [] }));
+                            } else {
+                              setLocalReceipts(m => ({ ...m, [item.id]: m[item.id]?.map(r => r.id === updated.id ? { ...r, ...updated } : r) || [] }));
+                            }
+                          }}
+                        />
                         <button
                           onClick={() => isTrip ? setEditorTripId(item.id) : setEditorLocalId(item.id)}
                           className="mt-3 text-xs text-primary-700 hover:text-primary-900 font-medium hover:underline"

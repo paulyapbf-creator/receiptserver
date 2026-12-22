@@ -82,6 +82,10 @@ export async function getReceiptById(id: number): Promise<ServerReceipt> {
   return apiFetch(`/receipts/${id}`);
 }
 
+export async function updateReceipt(id: number, data: { date?: string; merchantName?: string; description?: string; amount?: number; currency?: string }): Promise<{ receipt: ServerReceipt }> {
+  return apiFetch(`/receipts/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+}
+
 export async function deleteReceipt(id: number): Promise<void> {
   await apiFetch(`/receipts/${id}`, { method: 'DELETE' });
 }
