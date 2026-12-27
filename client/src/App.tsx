@@ -30,18 +30,21 @@ function SettingsPanel() {
 
   useEffect(() => { getVersion().then(setVer); }, []);
 
+  const [uploadPct, setUploadPct] = useState(0);
+
   const handleUploadApk = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setUploading(true); setUploadErr(''); setUploadMsg('');
+    setUploading(true); setUploadErr(''); setUploadMsg(''); setUploadPct(0);
     try {
-      const result = await uploadApk(file);
+      const result = await uploadApk(file, pct => setUploadPct(pct));
       setUploadMsg(`Uploaded: ${result.filename}`);
       setVer(v => v ? { ...v, downloadUrl: result.downloadUrl } : v);
     } catch (err: unknown) {
       setUploadErr(err instanceof Error ? err.message : 'Upload failed');
     } finally {
       setUploading(false);
+      setUploadPct(0);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
@@ -103,7 +106,11 @@ function SettingsPanel() {
             disabled={uploading}
             className="text-sm text-gray-600 file:mr-3 file:btn-secondary file:cursor-pointer file:border-0"
           />
-          {uploading && <span className="text-sm text-gray-400">Uploading...</span>}
+          {uploading && (
+          <span className="text-sm text-gray-400">
+            Uploading{uploadPct > 0 ? ` ${uploadPct}%` : '…'}
+          </span>
+        )}
         </div>
         {uploadMsg && <p className="text-sm text-green-600">{uploadMsg}</p>}
         {uploadErr && <p className="text-sm text-red-600">{uploadErr}</p>}

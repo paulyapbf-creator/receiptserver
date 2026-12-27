@@ -106,14 +106,40 @@ export async function updateVersion(data: VersionInfo): Promise<void> {
   });
 }
 
-export async function uploadApk(file: File): Promise<{ filename: string; downloadUrl: string }> {
-  const form = new FormData();
-  form.append('apk', file);
-  const res = await fetch('/api/downloads/upload', { method: 'POST', body: form });
+const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB chunks
+
+export async function uploadApk(
+  file: File,
+  onProgress?: (pct: number) => void,
+): Promise<{ filename: string; downloadUrl: string }> {
+  const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+
+  for (let i = 0; i < totalChunks; i++) {
+    const start = i * CHUNK_SIZE;
+    const chunk = file.slice(start, start + CHUNK_SIZE);
+    const form = new FormData();
+    form.append('chunk', chunk, file.name);
+    form.append('filename', file.name);
+    form.append('chunkIndex', String(i));
+    form.append('totalChunks', String(totalChunks));
+    const res = await fetch('/api/downloads/upload-chunk', { method: 'POST', body: form });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    onProgress?.(Math.round(((i + 1) / totalChunks) * 90));
+  }
+
+  const res = await fetch('/api/downloads/upload-complete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename: file.name, totalChunks }),
+  });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error(err.error || `HTTP ${res.status}`);
   }
+  onProgress?.(100);
   return res.json();
 }
 
