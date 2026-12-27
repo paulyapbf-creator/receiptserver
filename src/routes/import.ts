@@ -88,6 +88,10 @@ router.post('/', upload.single('file'), async (req: Request, res: Response) => {
     const minResult = await prisma.receipt.aggregate({ _min: { sourceId: true } });
     const newSourceId = Math.min((minResult._min.sourceId ?? 0) - 1, -1);
 
+    // Store image as base64 data URI so it's viewable in receipt detail
+    const isImage = mimeType.startsWith('image/');
+    const storedImageUrl = isImage ? dataUri : '';
+
     const now = new Date().toISOString();
     const receipt = await prisma.receipt.create({
       data: {
@@ -98,8 +102,8 @@ router.post('/', upload.single('file'), async (req: Request, res: Response) => {
         amount:          parsed.amount,
         currency:        parsed.currency,
         rawOcrText:      ocrText,
-        imageUri:        '',
-        cloudinaryUrl:   '',
+        imageUri:        storedImageUrl,
+        cloudinaryUrl:   storedImageUrl,
         ocrHash:         '',
         status:          'unassigned',
         syncedAt:        now,

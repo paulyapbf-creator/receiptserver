@@ -235,6 +235,16 @@ export default function App() {
     }
   }, []);
 
+  // Silent refresh — does NOT set loading=true, so ImportPanel stays mounted
+  const refreshReceipts = useCallback(async () => {
+    try {
+      const [r, s] = await Promise.all([getReceipts(), getStats()]);
+      setReceipts(r.receipts);
+      setStats(s);
+      if (s.syncLog.length > 0) setLastSync(s.syncLog[0].syncedAt);
+    } catch { /* ignore */ }
+  }, []);
+
   useEffect(() => { loadData(); }, [loadData]);
 
   // SSE: listen for sync events from mobile app
@@ -388,7 +398,12 @@ export default function App() {
               </div>
             )}
 
-            {tab === 'import' && <ImportPanel onImported={loadData} />}
+            {tab === 'import' && (
+              <ImportPanel
+                onImported={refreshReceipts}
+                onViewReceipts={() => setTab('receipts')}
+              />
+            )}
 
             {tab === 'trips' && <TripsPanel onRefresh={loadData} />}
 

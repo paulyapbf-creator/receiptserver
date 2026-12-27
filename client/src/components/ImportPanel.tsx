@@ -21,9 +21,10 @@ const CURRENCIES = ['MYR','USD','SGD','THB','IDR','JPY','EUR','GBP','VND','AUD',
 
 interface Props {
   onImported: () => void;
+  onViewReceipts: () => void;
 }
 
-export default function ImportPanel({ onImported }: Props) {
+export default function ImportPanel({ onImported, onViewReceipts }: Props) {
   const [items, setItems]     = useState<ImportedItem[]>([]);
   const [processing, setProcessing] = useState(false);
   const [expandedOcr, setExpandedOcr] = useState<number | null>(null);
@@ -134,6 +135,12 @@ export default function ImportPanel({ onImported }: Props) {
         )}
 
         <div className="flex-1" />
+
+        {savedCount > 0 && (
+          <button onClick={onViewReceipts} className="btn-secondary text-sm">
+            View {savedCount} receipt{savedCount !== 1 ? 's' : ''} →
+          </button>
+        )}
 
         {items.length > 0 && (
           <span className="text-xs text-gray-400">
