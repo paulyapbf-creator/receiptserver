@@ -206,19 +206,19 @@ export default function ImportPanel({ onImported, onViewReceipts }: Props) {
                 <div className="space-y-3">
                   <div className={item.previewUrl ? 'flex gap-3' : ''}>
                     {item.previewUrl && (
-                      <div className="shrink-0 w-36 rounded overflow-hidden border border-gray-200 bg-gray-50">
+                      <div className="shrink-0 w-64 rounded overflow-hidden border border-gray-200 bg-gray-50">
                         {item.file.type === 'application/pdf' ? (
                           <iframe
                             src={item.previewUrl}
                             className="w-full"
-                            style={{ height: '240px' }}
+                            style={{ height: '360px' }}
                             title="Receipt preview"
                           />
                         ) : (
                           <img
                             src={item.previewUrl}
                             alt="Receipt preview"
-                            className="w-full h-40 object-contain"
+                            className="w-full h-60 object-contain"
                           />
                         )}
                       </div>
