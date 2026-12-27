@@ -210,7 +210,7 @@ export default function ImportPanel({ onImported, onViewReceipts }: Props) {
                         <iframe
                           src={item.previewUrl}
                           className="w-full"
-                          style={{ height: '240px' }}
+                          style={{ height: '160px' }}
                           title="Receipt preview"
                         />
                       ) : (
