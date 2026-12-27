@@ -9,6 +9,7 @@ import localPeriodsRouter from './routes/localPeriods';
 import versionRouter from './routes/version';
 import statsRouter from './routes/stats';
 import downloadsRouter from './routes/downloads';
+import importRouter from './routes/import';
 import { addClient, removeClient } from './sseClients';
 
 const app = express();
@@ -30,6 +31,7 @@ app.get('/api/events', (req, res) => {
 
 // ─── API Routes ───────────────────────────────────────────────────────────────
 app.use('/api/receipts',      receiptsRouter);
+app.use('/api/import',        importRouter);
 app.use('/api/trips',         tripsRouter);
 app.use('/api/local-periods', localPeriodsRouter);
 app.use('/api/version',       versionRouter);

@@ -116,3 +116,19 @@ export async function uploadApk(file: File): Promise<{ filename: string; downloa
   }
   return res.json();
 }
+
+export async function importReceiptFile(
+  file: File,
+  ocrApiKey?: string,
+): Promise<{ receipt: ServerReceipt; ocrText: string }> {
+  const form = new FormData();
+  form.append('file', file);
+  const headers: Record<string, string> = {};
+  if (ocrApiKey) headers['X-OCR-Key'] = ocrApiKey;
+  const res = await fetch('/api/import', { method: 'POST', headers, body: form });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}

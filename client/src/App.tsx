@@ -6,8 +6,9 @@ import StatsPanel from './components/StatsPanel';
 import ReceiptTable from './components/ReceiptTable';
 import ReceiptDetail from './components/ReceiptDetail';
 import TripsPanel from './components/TripsPanel';
+import ImportPanel from './components/ImportPanel';
 
-type Tab = 'receipts' | 'trips' | 'stats' | 'settings';
+type Tab = 'receipts' | 'import' | 'trips' | 'stats' | 'settings';
 
 function SettingsPanel() {
   const [ver, setVer]         = useState<VersionInfo | null>(null);
@@ -239,10 +240,11 @@ export default function App() {
   };
 
   const TABS: { key: Tab; label: string; icon: string }[] = [
-    { key: 'receipts', label: 'Receipts',   icon: '🧾' },
-    { key: 'trips',    label: 'Oversea / Local', icon: '✈️' },
-    { key: 'stats',    label: 'Statistics', icon: '📊' },
-    { key: 'settings', label: 'Settings',   icon: '⚙️' },
+    { key: 'receipts', label: 'Receipts',        icon: '🧾' },
+    { key: 'import',   label: 'Import',           icon: '📂' },
+    { key: 'trips',    label: 'Oversea / Local',  icon: '✈️' },
+    { key: 'stats',    label: 'Statistics',       icon: '📊' },
+    { key: 'settings', label: 'Settings',         icon: '⚙️' },
   ];
 
   return (
@@ -355,6 +357,8 @@ export default function App() {
                 )}
               </div>
             )}
+
+            {tab === 'import' && <ImportPanel onImported={loadData} />}
 
             {tab === 'trips' && <TripsPanel onRefresh={loadData} />}
 
