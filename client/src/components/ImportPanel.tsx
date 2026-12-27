@@ -24,18 +24,10 @@ interface Props {
 }
 
 export default function ImportPanel({ onImported }: Props) {
-  const [items, setItems]           = useState<ImportedItem[]>([]);
-  const [ocrKey, setOcrKey]         = useState<string>(() => localStorage.getItem('ocr_space_key') || '');
-  const [showKeyEdit, setShowKeyEdit] = useState(false);
+  const [items, setItems]     = useState<ImportedItem[]>([]);
   const [processing, setProcessing] = useState(false);
   const [expandedOcr, setExpandedOcr] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const saveOcrKey = (val: string) => {
-    setOcrKey(val);
-    localStorage.setItem('ocr_space_key', val);
-    setShowKeyEdit(false);
-  };
 
   const handlePickFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
@@ -57,12 +49,13 @@ export default function ImportPanel({ onImported }: Props) {
     const pending = items.filter(i => i.status === 'pending');
     if (!pending.length) return;
     setProcessing(true);
+    const ocrKey = localStorage.getItem('ocr_space_key') || undefined;
 
     for (let i = 0; i < items.length; i++) {
       if (items[i].status !== 'pending') continue;
       setItems(prev => prev.map((it, idx) => idx === i ? { ...it, status: 'processing' } : it));
       try {
-        const { receipt, ocrText } = await importReceiptFile(items[i].file, ocrKey || undefined);
+        const { receipt, ocrText } = await importReceiptFile(items[i].file, ocrKey);
         setItems(prev => prev.map((it, idx) => idx === i ? {
           ...it,
           status: 'done',
@@ -82,7 +75,7 @@ export default function ImportPanel({ onImported }: Props) {
 
     setProcessing(false);
     onImported();
-  }, [items, ocrKey, onImported]);
+  }, [items, onImported]);
 
   const handleSave = async (idx: number) => {
     const item = items[idx];
@@ -142,21 +135,6 @@ export default function ImportPanel({ onImported }: Props) {
 
         <div className="flex-1" />
 
-        {/* OCR key badge */}
-        <div className="flex items-center gap-2 text-sm">
-          {showKeyEdit ? (
-            <OcrKeyEditor current={ocrKey} onSave={saveOcrKey} onCancel={() => setShowKeyEdit(false)} />
-          ) : (
-            <button
-              onClick={() => setShowKeyEdit(true)}
-              className="text-xs text-gray-400 hover:text-gray-600 border border-dashed border-gray-300 rounded px-2 py-1"
-              title="Set OCR.space API key"
-            >
-              {ocrKey ? `OCR key: ${ocrKey.slice(0, 6)}…` : 'Set OCR.space key'}
-            </button>
-          )}
-        </div>
-
         {items.length > 0 && (
           <span className="text-xs text-gray-400">
             {doneCount}/{items.length} OCR'd · {savedCount} saved
@@ -172,6 +150,11 @@ export default function ImportPanel({ onImported }: Props) {
           <p className="text-sm text-gray-400">
             Supports JPG, PNG, WebP, and PDF — OCR.space will extract the text automatically.
           </p>
+          {!localStorage.getItem('ocr_space_key') && (
+            <p className="text-xs text-amber-500">
+              No OCR.space API key set — configure it in the Settings tab.
+            </p>
+          )}
         </div>
       ) : (
         <div className="space-y-3">
@@ -315,22 +298,4 @@ function fileSizeLabel(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function OcrKeyEditor({ current, onSave, onCancel }: { current: string; onSave: (v: string) => void; onCancel: () => void }) {
-  const [val, setVal] = useState(current);
-  return (
-    <div className="flex items-center gap-2">
-      <input
-        type="text"
-        value={val}
-        onChange={e => setVal(e.target.value)}
-        placeholder="OCR.space API key"
-        className="input text-xs w-44"
-        autoFocus
-      />
-      <button onClick={() => onSave(val)} className="btn-primary text-xs px-2 py-1">Save</button>
-      <button onClick={onCancel} className="btn-secondary text-xs px-2 py-1">Cancel</button>
-    </div>
-  );
 }

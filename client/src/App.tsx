@@ -19,6 +19,14 @@ function SettingsPanel() {
   const [uploadMsg, setUploadMsg] = useState('');
   const [uploadErr, setUploadErr] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [ocrKey, setOcrKey]   = useState(() => localStorage.getItem('ocr_space_key') || '');
+  const [ocrKeySaved, setOcrKeySaved] = useState(false);
+
+  const handleSaveOcrKey = () => {
+    localStorage.setItem('ocr_space_key', ocrKey);
+    setOcrKeySaved(true);
+    setTimeout(() => setOcrKeySaved(false), 2000);
+  };
 
   useEffect(() => { getVersion().then(setVer); }, []);
 
@@ -99,6 +107,28 @@ function SettingsPanel() {
         </div>
         {uploadMsg && <p className="text-sm text-green-600">{uploadMsg}</p>}
         {uploadErr && <p className="text-sm text-red-600">{uploadErr}</p>}
+      </div>
+
+      {/* OCR.space API Key */}
+      <div className="card p-5 space-y-4">
+        <h3 className="font-semibold text-gray-700">OCR.space API Key</h3>
+        <p className="text-sm text-gray-500">
+          Used by the Import tab to extract text from receipt images and PDFs.
+          Get a free key at <span className="font-mono text-xs">ocr.space/ocrapi</span> (25,000 calls/month).
+        </p>
+        <div className="flex items-center gap-2">
+          <input
+            className="input flex-1"
+            type="text"
+            value={ocrKey}
+            onChange={e => setOcrKey(e.target.value)}
+            placeholder="K84881055288957"
+          />
+          <button onClick={handleSaveOcrKey} className="btn-primary shrink-0">
+            Save
+          </button>
+          {ocrKeySaved && <span className="text-sm text-green-600">Saved!</span>}
+        </div>
       </div>
 
       {/* Version Management */}
