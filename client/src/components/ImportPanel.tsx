@@ -8,6 +8,7 @@ interface ImportedItem {
   receipt?: ServerReceipt;
   ocrText?: string;
   error?: string;
+  previewUrl?: string;
   // editable fields
   date: string;
   merchantName: string;
@@ -57,11 +58,13 @@ export default function ImportPanel({ onImported, onViewReceipts }: Props) {
       setItems(prev => prev.map((it, idx) => idx === i ? { ...it, status: 'processing' } : it));
       try {
         const { receipt, ocrText } = await importReceiptFile(items[i].file, ocrKey);
+        const previewUrl = URL.createObjectURL(items[i].file);
         setItems(prev => prev.map((it, idx) => idx === i ? {
           ...it,
           status: 'done',
           receipt,
           ocrText,
+          previewUrl,
           date:         receipt.date,
           merchantName: receipt.merchantName,
           description:  receipt.description,
@@ -101,7 +104,11 @@ export default function ImportPanel({ onImported, onViewReceipts }: Props) {
   };
 
   const removeItem = (idx: number) => {
-    setItems(prev => prev.filter((_, i) => i !== idx));
+    setItems(prev => {
+      const item = prev[idx];
+      if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      return prev.filter((_, i) => i !== idx);
+    });
   };
 
   const pendingCount = items.filter(i => i.status === 'pending').length;
@@ -197,6 +204,24 @@ export default function ImportPanel({ onImported, onViewReceipts }: Props) {
 
               {item.status === 'done' && (
                 <div className="space-y-3">
+                  {item.previewUrl && (
+                    <div className="rounded overflow-hidden border border-gray-200 bg-gray-50">
+                      {item.file.type === 'application/pdf' ? (
+                        <iframe
+                          src={item.previewUrl}
+                          className="w-full"
+                          style={{ height: '480px' }}
+                          title="Receipt preview"
+                        />
+                      ) : (
+                        <img
+                          src={item.previewUrl}
+                          alt="Receipt preview"
+                          className="w-full max-h-80 object-contain"
+                        />
+                      )}
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     <div>
                       <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
