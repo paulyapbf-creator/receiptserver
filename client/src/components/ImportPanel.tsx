@@ -204,24 +204,26 @@ export default function ImportPanel({ onImported, onViewReceipts }: Props) {
 
               {item.status === 'done' && (
                 <div className="space-y-3">
-                  {item.previewUrl && (
-                    <div className="rounded overflow-hidden border border-gray-200 bg-gray-50">
-                      {item.file.type === 'application/pdf' ? (
-                        <iframe
-                          src={item.previewUrl}
-                          className="w-full"
-                          style={{ height: '160px' }}
-                          title="Receipt preview"
-                        />
-                      ) : (
-                        <img
-                          src={item.previewUrl}
-                          alt="Receipt preview"
-                          className="w-full max-h-24 object-contain"
-                        />
-                      )}
-                    </div>
-                  )}
+                  <div className={item.previewUrl ? 'flex gap-3' : ''}>
+                    {item.previewUrl && (
+                      <div className="shrink-0 w-36 rounded overflow-hidden border border-gray-200 bg-gray-50">
+                        {item.file.type === 'application/pdf' ? (
+                          <iframe
+                            src={item.previewUrl}
+                            className="w-full"
+                            style={{ height: '160px' }}
+                            title="Receipt preview"
+                          />
+                        ) : (
+                          <img
+                            src={item.previewUrl}
+                            alt="Receipt preview"
+                            className="w-full h-40 object-contain"
+                          />
+                        )}
+                      </div>
+                    )}
+                    <div className="flex-1 min-w-0">
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     <div>
                       <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
@@ -307,6 +309,8 @@ export default function ImportPanel({ onImported, onViewReceipts }: Props) {
                   {item.saved && (
                     <p className="text-sm text-green-600 font-medium">✓ Saved to receipts</p>
                   )}
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
