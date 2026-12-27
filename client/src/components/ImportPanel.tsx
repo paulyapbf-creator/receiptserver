@@ -217,7 +217,7 @@ export default function ImportPanel({ onImported, onViewReceipts }: Props) {
                         <img
                           src={item.previewUrl}
                           alt="Receipt preview"
-                          className="w-full max-h-40 object-contain"
+                          className="w-full max-h-24 object-contain"
                         />
                       )}
                     </div>
