@@ -154,7 +154,7 @@ export async function uploadApk(
 export async function importReceiptFile(
   file: File,
   ocrApiKey?: string,
-): Promise<{ receipt: ServerReceipt; ocrText: string }> {
+): Promise<{ receipt: ServerReceipt; ocrText: string; duplicate: ServerReceipt | null }> {
   const form = new FormData();
   form.append('file', file);
   const headers: Record<string, string> = {};

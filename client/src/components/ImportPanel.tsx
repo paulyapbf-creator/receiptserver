@@ -10,6 +10,7 @@ interface ImportedItem {
   ocrText?: string;
   error?: string;
   previewUrl?: string;
+  duplicate?: ServerReceipt | null;
   // editable fields
   date: string;
   merchantName: string;
@@ -58,7 +59,7 @@ export default function ImportPanel({ onImported, onViewReceipts }: Props) {
       if (items[i].status !== 'pending') continue;
       setItems(prev => prev.map((it, idx) => idx === i ? { ...it, status: 'processing' } : it));
       try {
-        const { receipt, ocrText } = await importReceiptFile(items[i].file, ocrKey);
+        const { receipt, ocrText, duplicate } = await importReceiptFile(items[i].file, ocrKey);
         const previewUrl = URL.createObjectURL(items[i].file);
         setItems(prev => prev.map((it, idx) => idx === i ? {
           ...it,
@@ -66,6 +67,7 @@ export default function ImportPanel({ onImported, onViewReceipts }: Props) {
           receipt,
           ocrText,
           previewUrl,
+          duplicate,
           date:         receipt.date,
           merchantName: receipt.merchantName,
           description:  receipt.description,
@@ -193,6 +195,9 @@ export default function ImportPanel({ onImported, onViewReceipts }: Props) {
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <StatusBadge status={item.status} saved={item.saved} />
+                  {item.duplicate && !item.saved && (
+                    <span className="text-xs bg-orange-100 text-orange-700 border border-orange-300 px-2 py-0.5 rounded-full font-medium">Duplicate</span>
+                  )}
                   {item.status !== 'processing' && (
                     <button onClick={() => removeItem(idx)} className="text-gray-300 hover:text-gray-500 text-lg leading-none">×</button>
                   )}
@@ -297,6 +302,12 @@ export default function ImportPanel({ onImported, onViewReceipts }: Props) {
                       </pre>
                     )}
                   </div>
+
+                  {item.duplicate && !item.saved && (
+                    <div className="text-xs bg-orange-50 border border-orange-200 text-orange-700 rounded px-3 py-2">
+                      ⚠ Possible duplicate of <strong>{item.duplicate.merchantName}</strong> on {item.duplicate.date} ({item.duplicate.currency} {item.duplicate.amount.toFixed(2)})
+                    </div>
+                  )}
 
                   {!item.saved && (
                     <div className="flex gap-2">

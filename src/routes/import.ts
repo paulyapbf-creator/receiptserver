@@ -84,6 +84,17 @@ router.post('/', upload.single('file'), async (req: Request, res: Response) => {
     // Parse OCR text into structured receipt fields
     const parsed = parseReceiptText(ocrText);
 
+    // Check for duplicate: same date + merchant (case-insensitive) + amount + currency
+    const duplicate = await prisma.receipt.findFirst({
+      where: {
+        date:         parsed.date,
+        merchantName: { equals: parsed.merchantName, mode: 'insensitive' },
+        amount:       parsed.amount,
+        currency:     parsed.currency,
+      },
+      orderBy: { syncedAt: 'desc' },
+    });
+
     // Generate a unique negative sourceId to distinguish web-imported receipts
     const minResult = await prisma.receipt.aggregate({ _min: { sourceId: true } });
     const newSourceId = Math.min((minResult._min.sourceId ?? 0) - 1, -1);
@@ -110,7 +121,7 @@ router.post('/', upload.single('file'), async (req: Request, res: Response) => {
       },
     });
 
-    res.json({ receipt, ocrText });
+    res.json({ receipt, ocrText, duplicate: duplicate ?? null });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error('Import error:', msg);
