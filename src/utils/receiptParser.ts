@@ -548,8 +548,17 @@ const CATEGORY_RULES: { category: ReceiptCategory; pattern: RegExp }[] = [
 ];
 
 export function categorizeReceipt(merchantName: string, ocrText: string): ReceiptCategory {
+  // Grab e-receipts are always transport regardless of promotional text in the PDF
+  if (/grab/i.test(merchantName)) return 'Transport & Fuel';
+
   const searchText = `${merchantName} ${ocrText}`;
+  // Check Transport & Fuel first — its keywords are specific and should not be
+  // overridden by incidental food/accommodation words in receipt body text
+  const transportRule = CATEGORY_RULES.find(r => r.category === 'Transport & Fuel')!;
+  if (transportRule.pattern.test(searchText)) return 'Transport & Fuel';
+
   for (const rule of CATEGORY_RULES) {
+    if (rule.category === 'Transport & Fuel') continue; // already checked
     if (rule.pattern.test(searchText)) return rule.category;
   }
   return 'Other';
