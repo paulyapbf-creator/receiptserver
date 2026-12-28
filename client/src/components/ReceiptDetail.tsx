@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import type { ServerReceipt, ServerTrip, ServerLocalPeriod } from '../types';
-import { deleteReceipt, assignReceipt, getTrips, getLocalPeriods } from '../api';
+import { deleteReceipt, assignReceipt, getTrips, getLocalPeriods, updateReceipt } from '../api';
+import { RECEIPT_CATEGORIES } from '../constants';
 
 interface Props {
   receipt: ServerReceipt;
@@ -105,6 +106,22 @@ export default function ReceiptDetail({ receipt, onClose, onDeleted, onUpdated }
   const [assignError, setAssignError]   = useState('');
 
   const imgUrl = receipt.cloudinaryUrl || receipt.imageUri || '';
+
+  // Category inline edit
+  const [editingCategory, setEditingCategory] = useState(false);
+  const [categoryVal, setCategoryVal]         = useState(receipt.description || '');
+  const [categorySaving, setCategorySaving]   = useState(false);
+
+  useEffect(() => { setCategoryVal(receipt.description || ''); setEditingCategory(false); }, [receipt.id, receipt.description]);
+
+  const handleSaveCategory = async () => {
+    setCategorySaving(true);
+    try {
+      const { receipt: updated } = await updateReceipt(receipt.id, { description: categoryVal });
+      onUpdated(updated);
+      setEditingCategory(false);
+    } catch { /* ignore */ } finally { setCategorySaving(false); }
+  };
 
   useEffect(() => {
     if (editing && trips.length === 0 && locals.length === 0) {
@@ -232,12 +249,31 @@ export default function ReceiptDetail({ receipt, onClose, onDeleted, onUpdated }
             <dt className="text-gray-500 font-medium">Merchant</dt>
             <dd className="text-gray-900 text-right max-w-[60%]">{receipt.merchantName}</dd>
           </div>
-          {receipt.description && (
-            <div className="flex justify-between py-1.5 border-b border-gray-100">
-              <dt className="text-gray-500 font-medium">Category</dt>
-              <dd className="text-gray-900 text-right">{receipt.description}</dd>
-            </div>
-          )}
+          <div className="flex justify-between items-center py-1.5 border-b border-gray-100">
+            <dt className="text-gray-500 font-medium shrink-0">Category</dt>
+            {editingCategory ? (
+              <dd className="flex items-center gap-1 ml-2 flex-1 justify-end">
+                <select
+                  className="input text-xs py-0.5 flex-1 max-w-[160px]"
+                  value={categoryVal}
+                  onChange={e => setCategoryVal(e.target.value)}
+                  autoFocus
+                >
+                  <option value="">— None —</option>
+                  {RECEIPT_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <button onClick={handleSaveCategory} disabled={categorySaving} className="text-xs text-primary-700 font-medium hover:underline whitespace-nowrap">
+                  {categorySaving ? '…' : 'Save'}
+                </button>
+                <button onClick={() => setEditingCategory(false)} className="text-xs text-gray-400 hover:text-gray-600">✕</button>
+              </dd>
+            ) : (
+              <dd className="flex items-center gap-2 text-right">
+                <span className="text-gray-900 text-sm">{receipt.description || <span className="text-gray-400 italic">None</span>}</span>
+                <button onClick={() => setEditingCategory(true)} className="text-xs text-blue-600 hover:text-blue-800 font-medium shrink-0">Edit</button>
+              </dd>
+            )}
+          </div>
           <div className="flex justify-between py-1.5 border-b border-gray-100">
             <dt className="text-gray-500 font-medium">Currency</dt>
             <dd className="text-gray-900 font-mono">{receipt.currency || 'MYR'}</dd>

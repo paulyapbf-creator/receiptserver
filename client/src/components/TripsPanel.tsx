@@ -6,6 +6,7 @@ import {
   getReceipts, assignReceipt, updateReceipt,
 } from '../api';
 import type { ServerTrip, ServerLocalPeriod, ServerReceipt } from '../types';
+import { RECEIPT_CATEGORIES } from '../constants';
 
 function formatDate(iso: string) {
   if (!iso) return '-';
@@ -242,7 +243,10 @@ function ReceiptMiniList({ receipts, onUpdated }: { receipts: ServerReceipt[]; o
                   </div>
                   <div>
                     <label className="text-[10px] text-gray-500 block mb-0.5">Category</label>
-                    <input className="input text-xs py-1" value={form.description} onChange={e => setF('description', e.target.value)} />
+                    <select className="input text-xs py-1" value={form.description} onChange={e => setF('description', e.target.value)}>
+                      <option value="">— Select —</option>
+                      {RECEIPT_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
                   </div>
                   <div>
                     <label className="text-[10px] text-gray-500 block mb-0.5">Amount *</label>

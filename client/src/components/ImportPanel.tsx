@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback } from 'react';
 import { importReceiptFile, updateReceipt } from '../api';
 import type { ServerReceipt } from '../types';
+import { RECEIPT_CATEGORIES } from '../constants';
 
 interface ImportedItem {
   file: File;
@@ -247,13 +248,15 @@ export default function ImportPanel({ onImported, onViewReceipts }: Props) {
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-gray-500 mb-1">Category</label>
-                      <input
-                        type="text"
+                      <select
                         value={item.description}
                         onChange={e => updateField(idx, 'description', e.target.value)}
                         className="input text-sm"
                         disabled={item.saved}
-                      />
+                      >
+                        <option value="">— Select —</option>
+                        {RECEIPT_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-gray-500 mb-1">Amount</label>
