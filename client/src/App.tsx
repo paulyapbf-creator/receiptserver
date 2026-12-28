@@ -390,6 +390,7 @@ export default function App() {
                     selected={selected}
                     onSelect={handleSelect}
                     onRefresh={loadData}
+                    onUpdated={handleUpdated}
                   />
                 </div>
                 {selected && (

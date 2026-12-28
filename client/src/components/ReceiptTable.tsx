@@ -1,6 +1,9 @@
 import { useState, useMemo, useCallback } from 'react';
 import type { ServerReceipt, SortField, SortOrder } from '../types';
-import { deleteReceipts } from '../api';
+import { deleteReceipts, updateReceipt } from '../api';
+import { RECEIPT_CATEGORIES } from '../constants';
+
+const CURRENCIES = ['MYR','USD','SGD','THB','IDR','JPY','EUR','GBP','VND','AUD','CNY','BND','PHP','KRW','MMK'];
 
 // ─── Weekend & Malaysia Public Holiday Detection ───────────────────────────────
 const DAY_NAMES = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
@@ -51,6 +54,17 @@ interface Props {
   selected: ServerReceipt | null;
   onSelect: (r: ServerReceipt | null) => void;
   onRefresh: () => void;
+  onUpdated: (r: ServerReceipt) => void;
+}
+
+interface EditState {
+  id: number;
+  date: string;
+  merchantName: string;
+  description: string;
+  amount: string;
+  currency: string;
+  saving: boolean;
 }
 
 function formatCurrency(n: number, currency = 'MYR') {
@@ -71,7 +85,7 @@ const COLS: { key: SortField; label: string; align?: string }[] = [
   { key: 'syncedAt',    label: 'Synced At' },
 ];
 
-export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }: Props) {
+export default function ReceiptTable({ receipts, selected, onSelect, onRefresh, onUpdated }: Props) {
   const [sortField, setSortField]   = useState<SortField>('date');
   const [sortOrder, setSortOrder]   = useState<SortOrder>('desc');
   const [search, setSearch]         = useState('');
@@ -80,6 +94,7 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
   const [page, setPage]             = useState(1);
   const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
   const [deleting, setDeleting]     = useState(false);
+  const [editState, setEditState]   = useState<EditState | null>(null);
   const PAGE_SIZE = 25;
 
   // Distinct currency list from loaded receipts
@@ -198,6 +213,37 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
     }
   };
 
+  const startEdit = (r: ServerReceipt, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditState({
+      id: r.id,
+      date: r.date,
+      merchantName: r.merchantName,
+      description: r.description || '',
+      amount: r.amount.toFixed(2),
+      currency: r.currency,
+      saving: false,
+    });
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editState) return;
+    setEditState(s => s ? { ...s, saving: true } : s);
+    try {
+      const { receipt: updated } = await updateReceipt(editState.id, {
+        date:         editState.date,
+        merchantName: editState.merchantName,
+        description:  editState.description,
+        amount:       parseFloat(editState.amount) || 0,
+        currency:     editState.currency,
+      });
+      onUpdated(updated);
+      setEditState(null);
+    } catch {
+      setEditState(s => s ? { ...s, saving: false } : s);
+    }
+  };
+
   const SortIcon = ({ field }: { field: SortField }) => {
     if (sortField !== field) return <span className="text-gray-300 ml-1">↕</span>;
     return <span className="text-primary-700 ml-1">{sortOrder === 'asc' ? '↑' : '↓'}</span>;
@@ -269,71 +315,120 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
                   {col.label}<SortIcon field={col.key} />
                 </th>
               ))}
+              <th className="th w-8" />
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
             {paginated.length === 0 ? (
               <tr>
-                <td colSpan={6} className="td text-center text-gray-400 py-12">
+                <td colSpan={7} className="td text-center text-gray-400 py-12">
                   {search ? 'No receipts match your search.' : 'No receipts yet. Sync from the mobile app.'}
                 </td>
               </tr>
             ) : (
-              paginated.map(r => (
-                <tr
-                  key={r.id}
-                  onClick={() => onSelect(selected?.id === r.id ? null : r)}
-                  className={`cursor-pointer transition-colors ${
-                    checkedIds.has(r.id)
-                      ? 'bg-red-50'
-                      : selected?.id === r.id
-                        ? 'bg-primary-50 border-l-2 border-l-primary-700'
-                        : 'hover:bg-gray-50'
-                  }`}
-                >
-                  <td className="td w-8" onClick={e => toggleRow(r.id, e)}>
-                    <input
-                      type="checkbox"
-                      checked={checkedIds.has(r.id)}
-                      onChange={() => {}}
-                      className="cursor-pointer"
-                    />
-                  </td>
-                  <td className="td font-mono text-xs whitespace-nowrap">
-                    <div className="flex items-center gap-1 flex-wrap">
-                      <span>{formatDate(r.date)}</span>
-                      {(() => {
-                        const f = getDateFlags(r.date);
-                        if (!f) return null;
-                        if (f.holiday) return <span className="px-1 py-0.5 rounded text-[10px] font-bold bg-red-500 text-white">{f.dayName}</span>;
-                        if (f.weekend) return <span className="px-1 py-0.5 rounded text-[10px] font-bold bg-orange-500 text-white">{f.dayName}</span>;
-                        return null;
-                      })()}
-                      {duplicateIds.has(r.id) && (
-                        <span className="px-1 py-0.5 rounded text-[10px] font-bold bg-yellow-400 text-yellow-900">DUP</span>
+              paginated.map(r => {
+                const isEditing = editState?.id === r.id;
+                return isEditing ? (
+                  <tr key={r.id} className="bg-blue-50 border-l-2 border-l-blue-500">
+                    <td className="td w-8" />
+                    <td className="td" colSpan={5}>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 items-end">
+                        <div>
+                          <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Date</label>
+                          <input type="date" className="input text-xs py-1" value={editState.date}
+                            onChange={e => setEditState(s => s ? { ...s, date: e.target.value } : s)} />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Merchant</label>
+                          <input type="text" className="input text-xs py-1" value={editState.merchantName}
+                            onChange={e => setEditState(s => s ? { ...s, merchantName: e.target.value } : s)} />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Category</label>
+                          <select className="input text-xs py-1" value={editState.description}
+                            onChange={e => setEditState(s => s ? { ...s, description: e.target.value } : s)}>
+                            <option value="">— None —</option>
+                            {RECEIPT_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                          </select>
+                        </div>
+                        <div className="flex gap-1">
+                          <div className="flex-1">
+                            <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Amount</label>
+                            <input type="number" step="0.01" min="0" className="input text-xs py-1" value={editState.amount}
+                              onChange={e => setEditState(s => s ? { ...s, amount: e.target.value } : s)} />
+                          </div>
+                          <div className="w-20">
+                            <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Currency</label>
+                            <select className="input text-xs py-1" value={editState.currency}
+                              onChange={e => setEditState(s => s ? { ...s, currency: e.target.value } : s)}>
+                              {CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex gap-2 mt-2">
+                        <button onClick={handleSaveEdit} disabled={editState.saving} className="btn-primary text-xs py-1 px-3">
+                          {editState.saving ? 'Saving…' : 'Save'}
+                        </button>
+                        <button onClick={() => setEditState(null)} className="btn-secondary text-xs py-1 px-3">Cancel</button>
+                      </div>
+                    </td>
+                    <td className="td w-8" />
+                  </tr>
+                ) : (
+                  <tr
+                    key={r.id}
+                    onClick={() => onSelect(selected?.id === r.id ? null : r)}
+                    className={`cursor-pointer transition-colors ${
+                      checkedIds.has(r.id)
+                        ? 'bg-red-50'
+                        : selected?.id === r.id
+                          ? 'bg-primary-50 border-l-2 border-l-primary-700'
+                          : 'hover:bg-gray-50'
+                    }`}
+                  >
+                    <td className="td w-8" onClick={e => toggleRow(r.id, e)}>
+                      <input type="checkbox" checked={checkedIds.has(r.id)} onChange={() => {}} className="cursor-pointer" />
+                    </td>
+                    <td className="td font-mono text-xs whitespace-nowrap">
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <span>{formatDate(r.date)}</span>
+                        {(() => {
+                          const f = getDateFlags(r.date);
+                          if (!f) return null;
+                          if (f.holiday) return <span className="px-1 py-0.5 rounded text-[10px] font-bold bg-red-500 text-white">{f.dayName}</span>;
+                          if (f.weekend) return <span className="px-1 py-0.5 rounded text-[10px] font-bold bg-orange-500 text-white">{f.dayName}</span>;
+                          return null;
+                        })()}
+                        {duplicateIds.has(r.id) && (
+                          <span className="px-1 py-0.5 rounded text-[10px] font-bold bg-yellow-400 text-yellow-900">DUP</span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="td font-medium max-w-48">
+                      <span className="truncate block">{r.merchantName}</span>
+                      <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium ${STATUS_BADGE[r.status || 'unassigned'] || STATUS_BADGE.unassigned}`}>
+                        {r.status || 'unassigned'}
+                      </span>
+                    </td>
+                    <td className="td text-gray-500 max-w-64">
+                      <span className="truncate block">{r.description || '-'}</span>
+                      {(r.trip || r.localPeriod) && (
+                        <span className="truncate block text-xs text-gray-400">{r.trip?.description || r.localPeriod?.description}</span>
                       )}
-                    </div>
-                  </td>
-                  <td className="td font-medium max-w-48">
-                    <span className="truncate block">{r.merchantName}</span>
-                    <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium ${STATUS_BADGE[r.status || 'unassigned'] || STATUS_BADGE.unassigned}`}>
-                      {r.status || 'unassigned'}
-                    </span>
-                  </td>
-                  <td className="td text-gray-500 max-w-64">
-                    <span className="truncate block">{r.description || '-'}</span>
-                    {(r.trip || r.localPeriod) && (
-                      <span className="truncate block text-xs text-gray-400">{r.trip?.description || r.localPeriod?.description}</span>
-                    )}
-                  </td>
-                  <td className="td text-right font-semibold text-primary-800 whitespace-nowrap">
-                    {formatCurrency(r.amount, r.currency)}
-                  </td>
-                  <td className="td text-gray-400 text-xs whitespace-nowrap">
-                    {new Date(r.syncedAt).toLocaleDateString()}
-                  </td>
-                </tr>
-              ))
+                    </td>
+                    <td className="td text-right font-semibold text-primary-800 whitespace-nowrap">
+                      {formatCurrency(r.amount, r.currency)}
+                    </td>
+                    <td className="td text-gray-400 text-xs whitespace-nowrap">
+                      {new Date(r.syncedAt).toLocaleDateString()}
+                    </td>
+                    <td className="td w-8 text-center" onClick={e => startEdit(r, e)}>
+                      <button className="text-gray-300 hover:text-blue-500 transition-colors" title="Edit">✏️</button>
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
