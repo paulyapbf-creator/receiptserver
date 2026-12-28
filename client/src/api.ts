@@ -91,7 +91,11 @@ export async function deleteReceipt(id: number): Promise<void> {
 }
 
 export async function deleteReceipts(ids: number[]): Promise<{ deleted: number }> {
-  return apiFetch('/receipts', { method: 'DELETE', body: JSON.stringify({ ids }) });
+  return apiFetch('/receipts', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  });
 }
 
 export async function getStats(): Promise<Stats> {
