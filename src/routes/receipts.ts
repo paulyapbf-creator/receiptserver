@@ -263,4 +263,15 @@ router.delete('/:id', async (req: Request, res: Response) => {
   }
 });
 
+// ─── DELETE /api/receipts (bulk) ──────────────────────────────────────────────
+router.delete('/', async (req: Request, res: Response) => {
+  const { ids } = req.body as { ids?: number[] };
+  if (!Array.isArray(ids) || ids.length === 0) {
+    res.status(400).json({ error: 'ids array required' }); return;
+  }
+  const intIds = ids.map(Number).filter(n => !isNaN(n));
+  const { count } = await prisma.receipt.deleteMany({ where: { id: { in: intIds } } });
+  res.json({ success: true, deleted: count });
+});
+
 export default router;

@@ -90,6 +90,10 @@ export async function deleteReceipt(id: number): Promise<void> {
   await apiFetch(`/receipts/${id}`, { method: 'DELETE' });
 }
 
+export async function deleteReceipts(ids: number[]): Promise<{ deleted: number }> {
+  return apiFetch('/receipts', { method: 'DELETE', body: JSON.stringify({ ids }) });
+}
+
 export async function getStats(): Promise<Stats> {
   return apiFetch('/stats');
 }

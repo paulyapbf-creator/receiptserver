@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback } from 'react';
 import type { ServerReceipt, SortField, SortOrder } from '../types';
+import { deleteReceipts } from '../api';
 
 const STATUS_BADGE: Record<string, string> = {
   trip:       'bg-blue-100 text-blue-700',
@@ -39,6 +40,8 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
   const [filterCurrency, setFilterCurrency] = useState('');
   const [filterStatus, setFilterStatus]     = useState('');
   const [page, setPage]             = useState(1);
+  const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
+  const [deleting, setDeleting]     = useState(false);
   const PAGE_SIZE = 25;
 
   // Distinct currency list from loaded receipts
@@ -103,6 +106,44 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
     a.click();
   }, [sorted]);
 
+  const pageIds = useMemo(() => paginated.map(r => r.id), [paginated]);
+  const allPageChecked = pageIds.length > 0 && pageIds.every(id => checkedIds.has(id));
+  const somePageChecked = pageIds.some(id => checkedIds.has(id));
+
+  const toggleRow = (id: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setCheckedIds(prev => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAll = () => {
+    setCheckedIds(prev => {
+      const next = new Set(prev);
+      if (allPageChecked) {
+        pageIds.forEach(id => next.delete(id));
+      } else {
+        pageIds.forEach(id => next.add(id));
+      }
+      return next;
+    });
+  };
+
+  const handleDeleteSelected = async () => {
+    if (checkedIds.size === 0) return;
+    if (!confirm(`Delete ${checkedIds.size} receipt${checkedIds.size !== 1 ? 's' : ''}? This cannot be undone.`)) return;
+    setDeleting(true);
+    try {
+      await deleteReceipts(Array.from(checkedIds));
+      setCheckedIds(new Set());
+      onRefresh();
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const SortIcon = ({ field }: { field: SortField }) => {
     if (sortField !== field) return <span className="text-gray-300 ml-1">↕</span>;
     return <span className="text-primary-700 ml-1">{sortOrder === 'asc' ? '↑' : '↓'}</span>;
@@ -135,6 +176,15 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
             <span key={cur} className="font-medium text-primary-800">{cur} {total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
           ))}
         </div>
+        {checkedIds.size > 0 && (
+          <button
+            onClick={handleDeleteSelected}
+            disabled={deleting}
+            className="btn-secondary text-red-600 border-red-300 hover:bg-red-50 disabled:opacity-50"
+          >
+            {deleting ? 'Deleting…' : `Delete ${checkedIds.size}`}
+          </button>
+        )}
         <button onClick={exportCsv} className="btn-secondary">↓ CSV</button>
         <a href="/api/receipts/export/csv" download className="btn-secondary">↓ Full CSV</a>
         <button onClick={onRefresh} className="btn-secondary" title="Refresh">↺</button>
@@ -145,6 +195,15 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
         <table className="w-full">
           <thead className="bg-gray-50 border-b border-gray-200">
             <tr>
+              <th className="th w-8">
+                <input
+                  type="checkbox"
+                  checked={allPageChecked}
+                  ref={el => { if (el) el.indeterminate = somePageChecked && !allPageChecked; }}
+                  onChange={toggleAll}
+                  className="cursor-pointer"
+                />
+              </th>
               {COLS.map(col => (
                 <th
                   key={col.key}
@@ -161,7 +220,7 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
           <tbody className="divide-y divide-gray-100">
             {paginated.length === 0 ? (
               <tr>
-                <td colSpan={5} className="td text-center text-gray-400 py-12">
+                <td colSpan={6} className="td text-center text-gray-400 py-12">
                   {search ? 'No receipts match your search.' : 'No receipts yet. Sync from the mobile app.'}
                 </td>
               </tr>
@@ -171,11 +230,21 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
                   key={r.id}
                   onClick={() => onSelect(selected?.id === r.id ? null : r)}
                   className={`cursor-pointer transition-colors ${
-                    selected?.id === r.id
-                      ? 'bg-primary-50 border-l-2 border-l-primary-700'
-                      : 'hover:bg-gray-50'
+                    checkedIds.has(r.id)
+                      ? 'bg-red-50'
+                      : selected?.id === r.id
+                        ? 'bg-primary-50 border-l-2 border-l-primary-700'
+                        : 'hover:bg-gray-50'
                   }`}
                 >
+                  <td className="td w-8" onClick={e => toggleRow(r.id, e)}>
+                    <input
+                      type="checkbox"
+                      checked={checkedIds.has(r.id)}
+                      onChange={() => {}}
+                      className="cursor-pointer"
+                    />
+                  </td>
                   <td className="td font-mono text-xs whitespace-nowrap">{formatDate(r.date)}</td>
                   <td className="td font-medium max-w-48">
                     <span className="truncate block">{r.merchantName}</span>
