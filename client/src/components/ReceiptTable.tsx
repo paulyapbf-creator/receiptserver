@@ -2,6 +2,44 @@ import { useState, useMemo, useCallback } from 'react';
 import type { ServerReceipt, SortField, SortOrder } from '../types';
 import { deleteReceipts } from '../api';
 
+// ─── Weekend & Malaysia Public Holiday Detection ───────────────────────────────
+const DAY_NAMES = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+
+const MY_PUBLIC_HOLIDAYS = new Set<string>([
+  // 2023
+  '2023-01-01','2023-01-02','2023-01-22','2023-01-23','2023-01-24',
+  '2023-04-21','2023-04-22','2023-05-01','2023-05-04','2023-05-18',
+  '2023-06-05','2023-06-28','2023-06-29','2023-07-19',
+  '2023-08-31','2023-09-16','2023-09-27','2023-09-28',
+  '2023-11-13','2023-12-25',
+  // 2024
+  '2024-01-01','2024-02-10','2024-02-11','2024-02-12','2024-03-28',
+  '2024-04-10','2024-04-11','2024-05-01','2024-05-22','2024-06-03',
+  '2024-06-17','2024-07-07','2024-07-08','2024-08-31','2024-09-15',
+  '2024-09-16','2024-10-31','2024-12-25',
+  // 2025
+  '2025-01-01','2025-01-29','2025-01-30','2025-03-28',
+  '2025-03-31','2025-04-01','2025-05-01','2025-05-12','2025-06-02',
+  '2025-06-07','2025-06-27','2025-08-31','2025-09-16','2025-09-05',
+  '2025-10-20','2025-12-25',
+  // 2026
+  '2026-01-01','2026-02-17','2026-02-18','2026-03-18',
+  '2026-03-20','2026-03-21','2026-05-01','2026-05-23','2026-05-27',
+  '2026-06-01','2026-06-16','2026-08-31','2026-09-07','2026-09-16',
+  '2026-11-08','2026-12-25',
+]);
+
+function getDateFlags(isoDate: string) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return null;
+  const d = new Date(isoDate + 'T00:00:00');
+  const dayIndex = d.getDay();
+  return {
+    dayName: DAY_NAMES[dayIndex],
+    weekend: dayIndex === 0 || dayIndex === 6,
+    holiday: MY_PUBLIC_HOLIDAYS.has(isoDate),
+  };
+}
+
 const STATUS_BADGE: Record<string, string> = {
   trip:       'bg-blue-100 text-blue-700',
   local:      'bg-green-100 text-green-700',
@@ -92,6 +130,22 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
     for (const r of filtered) m[r.currency] = (m[r.currency] || 0) + r.amount;
     return m;
   }, [filtered]);
+
+  // Detect duplicates across ALL receipts (same date+merchant+amount+currency)
+  const duplicateIds = useMemo(() => {
+    const seen = new Map<string, number[]>();
+    for (const r of receipts) {
+      const key = `${r.date}|${r.merchantName.toLowerCase()}|${r.amount}|${r.currency}`;
+      const group = seen.get(key) ?? [];
+      group.push(r.id);
+      seen.set(key, group);
+    }
+    const ids = new Set<number>();
+    for (const group of seen.values()) {
+      if (group.length > 1) group.forEach(id => ids.add(id));
+    }
+    return ids;
+  }, [receipts]);
 
   const exportCsv = useCallback(() => {
     const header = 'ID,Date,Merchant,Category,Currency,Amount,Status,Assignment,Synced At\n';
@@ -245,7 +299,21 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh }
                       className="cursor-pointer"
                     />
                   </td>
-                  <td className="td font-mono text-xs whitespace-nowrap">{formatDate(r.date)}</td>
+                  <td className="td font-mono text-xs whitespace-nowrap">
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <span>{formatDate(r.date)}</span>
+                      {(() => {
+                        const f = getDateFlags(r.date);
+                        if (!f) return null;
+                        if (f.holiday) return <span className="px-1 py-0.5 rounded text-[10px] font-bold bg-red-500 text-white">{f.dayName}</span>;
+                        if (f.weekend) return <span className="px-1 py-0.5 rounded text-[10px] font-bold bg-orange-500 text-white">{f.dayName}</span>;
+                        return null;
+                      })()}
+                      {duplicateIds.has(r.id) && (
+                        <span className="px-1 py-0.5 rounded text-[10px] font-bold bg-yellow-400 text-yellow-900">DUP</span>
+                      )}
+                    </div>
+                  </td>
                   <td className="td font-medium max-w-48">
                     <span className="truncate block">{r.merchantName}</span>
                     <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium ${STATUS_BADGE[r.status || 'unassigned'] || STATUS_BADGE.unassigned}`}>
