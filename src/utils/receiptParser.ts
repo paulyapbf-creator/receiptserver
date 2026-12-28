@@ -519,7 +519,7 @@ const CATEGORY_RULES: { category: ReceiptCategory; pattern: RegExp }[] = [
   },
   {
     category: 'Transport & Fuel',
-    pattern: /grab|gojek|taxi|uber|lyft|bus|train|ktm|lrt|mrt|flight|airline|petrol|fuel|diesel|toll|parking|car\s*park|car\s*rental|car|ride|airport|grab\s*car|grab\s*e[\s\-]?receipt|e[\s\-]?hailing|myrapid|petronas|shell|petron|bhp\s*petrol|caltex|tyre|tire|battery|brake|wiper|engine\s*oil|motor\s*oil|lubricant|fluid|workshop|auto\s*service|car\s*service|service\s*centre|service\s*center|mechanic|automotive|spare\s*part|spare\s*parts|tinted|car\s*wash|carwash|windscreen|absorber|alignment|balancing|transmission|radiator|alternator|timing\s*belt|exhaust|muffler|rim|alloy/i,
+    pattern: /grab|gojek|taxi|uber|lyft|bus|train|ktm|lrt|mrt|flight|airline|petrol|fuel|diesel|toll|parking|car\s*park|car\s*rental|car|ride|fare|airport|grab\s*car|grab\s*e[\s\-]?receipt|e[\s\-]?hailing|myrapid|petronas|shell|petron|bhp\s*petrol|caltex|tyre|tire|battery|brake|wiper|engine\s*oil|motor\s*oil|lubricant|fluid|workshop|auto\s*service|car\s*service|service\s*centre|service\s*center|mechanic|automotive|spare\s*part|spare\s*parts|tinted|car\s*wash|carwash|windscreen|absorber|alignment|balancing|transmission|radiator|alternator|timing\s*belt|exhaust|muffler|rim|alloy/i,
   },
   {
     category: 'Groceries',
