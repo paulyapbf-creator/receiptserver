@@ -1,6 +1,6 @@
-import { useState, useMemo, useCallback } from 'react';
-import type { ServerReceipt, SortField, SortOrder } from '../types';
-import { deleteReceipts, updateReceipt } from '../api';
+import { useState, useMemo, useCallback, useEffect } from 'react';
+import type { ServerReceipt, SortField, SortOrder, ServerTrip, ServerLocalPeriod } from '../types';
+import { deleteReceipts, updateReceipt, assignReceipt, getTrips, getLocalPeriods } from '../api';
 import { RECEIPT_CATEGORIES } from '../constants';
 
 const CURRENCIES = ['MYR','USD','SGD','THB','IDR','JPY','EUR','GBP','VND','AUD','CNY','BND','PHP','KRW','MMK'];
@@ -64,6 +64,8 @@ interface EditState {
   description: string;
   amount: string;
   currency: string;
+  assignType: 'trip' | 'local' | 'unassigned';
+  assignRefId: number | '';
   saving: boolean;
 }
 
@@ -95,7 +97,17 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh, 
   const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
   const [deleting, setDeleting]     = useState(false);
   const [editState, setEditState]   = useState<EditState | null>(null);
+  const [trips, setTrips]           = useState<ServerTrip[]>([]);
+  const [locals, setLocals]         = useState<ServerLocalPeriod[]>([]);
   const PAGE_SIZE = 25;
+
+  // Load trips & locals once when any edit is opened
+  useEffect(() => {
+    if (editState && trips.length === 0 && locals.length === 0) {
+      Promise.all([getTrips(), getLocalPeriods()])
+        .then(([t, l]) => { setTrips(t.trips); setLocals(l.localPeriods); });
+    }
+  }, [editState]);
 
   // Distinct currency list from loaded receipts
   const currencies = useMemo(() => {
@@ -222,6 +234,8 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh, 
       description: r.description || '',
       amount: r.amount.toFixed(2),
       currency: r.currency,
+      assignType: (r.status as 'trip' | 'local' | 'unassigned') || 'unassigned',
+      assignRefId: r.tripId ?? r.localId ?? '',
       saving: false,
     });
   };
@@ -237,7 +251,13 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh, 
         amount:       parseFloat(editState.amount) || 0,
         currency:     editState.currency,
       });
-      onUpdated(updated);
+      // Save assignment if changed
+      const { receipt: final } = await assignReceipt(
+        editState.id,
+        editState.assignType,
+        editState.assignRefId || undefined,
+      );
+      onUpdated(final ?? updated);
       setEditState(null);
     } catch {
       setEditState(s => s ? { ...s, saving: false } : s);
@@ -366,6 +386,51 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh, 
                           </div>
                         </div>
                       </div>
+                      {/* Assignment row */}
+                      <div className="mt-2 flex flex-wrap gap-2 items-end">
+                        <div>
+                          <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Assignment</label>
+                          <div className="flex gap-1">
+                            {(['unassigned', 'trip', 'local'] as const).map(t => (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() => setEditState(s => s ? { ...s, assignType: t, assignRefId: '' } : s)}
+                                className={`px-2 py-1 rounded text-xs font-medium border transition-colors ${
+                                  editState.assignType === t
+                                    ? 'bg-primary-700 text-white border-primary-700'
+                                    : 'bg-white text-gray-600 border-gray-300 hover:border-primary-400'
+                                }`}
+                              >
+                                {t === 'unassigned' ? 'None' : t === 'trip' ? 'Oversea' : 'Local'}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        {editState.assignType === 'trip' && (
+                          <div className="flex-1 min-w-48">
+                            <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Trip</label>
+                            <select className="input text-xs py-1"
+                              value={editState.assignRefId}
+                              onChange={e => setEditState(s => s ? { ...s, assignRefId: e.target.value ? Number(e.target.value) : '' } : s)}>
+                              <option value="">— Select trip —</option>
+                              {trips.map(t => <option key={t.id} value={t.id}>{t.description}{t.dateFrom ? ` (${t.dateFrom})` : ''}</option>)}
+                            </select>
+                          </div>
+                        )}
+                        {editState.assignType === 'local' && (
+                          <div className="flex-1 min-w-48">
+                            <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Local Period</label>
+                            <select className="input text-xs py-1"
+                              value={editState.assignRefId}
+                              onChange={e => setEditState(s => s ? { ...s, assignRefId: e.target.value ? Number(e.target.value) : '' } : s)}>
+                              <option value="">— Select period —</option>
+                              {locals.map(l => <option key={l.id} value={l.id}>{l.description}{l.dateFrom ? ` (${l.dateFrom})` : ''}</option>)}
+                            </select>
+                          </div>
+                        )}
+                      </div>
+
                       <div className="flex gap-2 mt-2">
                         <button onClick={handleSaveEdit} disabled={editState.saving} className="btn-primary text-xs py-1 px-3">
                           {editState.saving ? 'Saving…' : 'Save'}
