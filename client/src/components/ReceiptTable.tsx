@@ -403,9 +403,18 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh, 
                           }}
                         >
                           <option value="unassigned">— Other (unassigned) —</option>
-                          {trips.length > 0 && (
+                          {trips.filter(t => t.tripType === 'oversea').length > 0 && (
                             <optgroup label="Oversea Trips">
-                              {trips.map(t => (
+                              {trips.filter(t => t.tripType === 'oversea').map(t => (
+                                <option key={t.id} value={`trip:${t.id}`}>
+                                  {t.description}{t.dateFrom ? ` (${t.dateFrom})` : ''}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {trips.filter(t => t.tripType === 'others').length > 0 && (
+                            <optgroup label="Others">
+                              {trips.filter(t => t.tripType === 'others').map(t => (
                                 <option key={t.id} value={`trip:${t.id}`}>
                                   {t.description}{t.dateFrom ? ` (${t.dateFrom})` : ''}
                                 </option>
