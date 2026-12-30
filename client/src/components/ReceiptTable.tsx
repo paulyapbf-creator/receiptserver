@@ -402,7 +402,7 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh, 
                                     : 'bg-white text-gray-600 border-gray-300 hover:border-primary-400'
                                 }`}
                               >
-                                {t === 'unassigned' ? 'None' : t === 'trip' ? 'Oversea' : 'Local'}
+                                {t === 'unassigned' ? 'Other' : t === 'trip' ? 'Oversea' : 'Local'}
                               </button>
                             ))}
                           </div>
