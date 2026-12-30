@@ -386,49 +386,42 @@ export default function ReceiptTable({ receipts, selected, onSelect, onRefresh, 
                           </div>
                         </div>
                       </div>
-                      {/* Assignment row */}
-                      <div className="mt-2 flex flex-wrap gap-2 items-end">
-                        <div>
-                          <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Assignment</label>
-                          <div className="flex gap-1">
-                            {(['unassigned', 'trip', 'local'] as const).map(t => (
-                              <button
-                                key={t}
-                                type="button"
-                                onClick={() => setEditState(s => s ? { ...s, assignType: t, assignRefId: '' } : s)}
-                                className={`px-2 py-1 rounded text-xs font-medium border transition-colors ${
-                                  editState.assignType === t
-                                    ? 'bg-primary-700 text-white border-primary-700'
-                                    : 'bg-white text-gray-600 border-gray-300 hover:border-primary-400'
-                                }`}
-                              >
-                                {t === 'unassigned' ? 'Other' : t === 'trip' ? 'Oversea' : 'Local'}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        {editState.assignType === 'trip' && (
-                          <div className="flex-1 min-w-48">
-                            <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Trip</label>
-                            <select className="input text-xs py-1"
-                              value={editState.assignRefId}
-                              onChange={e => setEditState(s => s ? { ...s, assignRefId: e.target.value ? Number(e.target.value) : '' } : s)}>
-                              <option value="">— Select trip —</option>
-                              {trips.map(t => <option key={t.id} value={t.id}>{t.description}{t.dateFrom ? ` (${t.dateFrom})` : ''}</option>)}
-                            </select>
-                          </div>
-                        )}
-                        {editState.assignType === 'local' && (
-                          <div className="flex-1 min-w-48">
-                            <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Local Period</label>
-                            <select className="input text-xs py-1"
-                              value={editState.assignRefId}
-                              onChange={e => setEditState(s => s ? { ...s, assignRefId: e.target.value ? Number(e.target.value) : '' } : s)}>
-                              <option value="">— Select period —</option>
-                              {locals.map(l => <option key={l.id} value={l.id}>{l.description}{l.dateFrom ? ` (${l.dateFrom})` : ''}</option>)}
-                            </select>
-                          </div>
-                        )}
+                      {/* Assignment row — unified dropdown */}
+                      <div className="mt-2">
+                        <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Assignment</label>
+                        <select
+                          className="input text-xs py-1 w-full max-w-xs"
+                          value={editState.assignType === 'unassigned' ? 'unassigned' : `${editState.assignType}:${editState.assignRefId}`}
+                          onChange={e => {
+                            const val = e.target.value;
+                            if (val === 'unassigned') {
+                              setEditState(s => s ? { ...s, assignType: 'unassigned', assignRefId: '' } : s);
+                            } else {
+                              const [type, id] = val.split(':');
+                              setEditState(s => s ? { ...s, assignType: type as 'trip' | 'local', assignRefId: Number(id) } : s);
+                            }
+                          }}
+                        >
+                          <option value="unassigned">— Other (unassigned) —</option>
+                          {trips.length > 0 && (
+                            <optgroup label="Oversea Trips">
+                              {trips.map(t => (
+                                <option key={t.id} value={`trip:${t.id}`}>
+                                  {t.description}{t.dateFrom ? ` (${t.dateFrom})` : ''}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {locals.length > 0 && (
+                            <optgroup label="Local Periods">
+                              {locals.map(l => (
+                                <option key={l.id} value={`local:${l.id}`}>
+                                  {l.description}{l.dateFrom ? ` (${l.dateFrom})` : ''}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                        </select>
                       </div>
 
                       <div className="flex gap-2 mt-2">
