@@ -175,7 +175,7 @@ export default function ReceiptDetail({ receipt, onClose, onDeleted, onUpdated }
   const status = receipt.status || 'unassigned';
 
   return (
-    <div className="card flex flex-col h-full">
+    <div className="card flex flex-col min-h-full">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 bg-primary-50 rounded-t-lg">
         <h2 className="font-semibold text-primary-900 text-sm">Receipt Detail</h2>

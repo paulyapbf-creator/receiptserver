@@ -295,7 +295,7 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-gray-50">
+    <div className="h-screen flex flex-col bg-gray-50 overflow-hidden">
       {/* Header */}
       <header className="bg-primary-900 text-white shadow-lg shrink-0">
         <div className="max-w-screen-xl mx-auto px-4 py-3 flex items-center justify-between">
@@ -368,7 +368,7 @@ export default function App() {
       )}
 
       {/* Content */}
-      <main className="flex-1 max-w-screen-xl mx-auto w-full px-4 py-5">
+      <main className="flex-1 overflow-hidden max-w-screen-xl mx-auto w-full px-4 py-4 flex flex-col">
         {loading ? (
           <div className="flex flex-col items-center justify-center py-24 gap-3">
             <div className="h-8 w-8 border-4 border-primary-600 border-t-transparent rounded-full animate-spin" />
@@ -381,10 +381,10 @@ export default function App() {
             <button onClick={loadData} className="btn-primary mx-auto">Retry</button>
           </div>
         ) : (
-          <>
+          <div className="flex-1 overflow-hidden flex flex-col">
             {tab === 'receipts' && (
-              <div className="flex gap-4">
-                <div className="flex-1 min-w-0">
+              <div className="flex gap-4 flex-1 overflow-hidden">
+                <div className="flex-1 min-w-0 overflow-y-auto">
                   <ReceiptTable
                     receipts={receipts}
                     selected={selected}
@@ -394,7 +394,7 @@ export default function App() {
                   />
                 </div>
                 {selected && (
-                  <div className="w-80 shrink-0 self-start sticky top-4">
+                  <div className="w-[440px] shrink-0 overflow-y-auto">
                     <ReceiptDetail
                       receipt={selected}
                       onClose={() => setSelected(null)}
@@ -407,20 +407,32 @@ export default function App() {
             )}
 
             {tab === 'import' && (
-              <ImportPanel
-                onImported={refreshReceipts}
-                onViewReceipts={() => setTab('receipts')}
-              />
+              <div className="flex-1 overflow-y-auto">
+                <ImportPanel
+                  onImported={refreshReceipts}
+                  onViewReceipts={() => setTab('receipts')}
+                />
+              </div>
             )}
 
-            {tab === 'trips' && <TripsPanel onRefresh={loadData} />}
+            {tab === 'trips' && (
+              <div className="flex-1 overflow-y-auto">
+                <TripsPanel onRefresh={loadData} />
+              </div>
+            )}
 
             {tab === 'stats' && stats && (
-              <StatsPanel stats={stats} />
+              <div className="flex-1 overflow-y-auto">
+                <StatsPanel stats={stats} />
+              </div>
             )}
 
-            {tab === 'settings' && <SettingsPanel />}
-          </>
+            {tab === 'settings' && (
+              <div className="flex-1 overflow-y-auto">
+                <SettingsPanel />
+              </div>
+            )}
+          </div>
         )}
       </main>
     </div>
